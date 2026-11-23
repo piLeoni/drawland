@@ -156,6 +156,8 @@ pub struct Chrome {
     pub cards: Vec<Card>,
     /// Rows the bar takes; what is under it starts here.
     pub top: usize,
+    /// Rows the status line takes at the foot, as many as the bar.
+    pub bottom: usize,
     /// The boxes drawn (menus, the tools, the column's tab), in cells: on a
     /// bitmap their frame is a pixel at their outer edge, the map right up
     /// to it, not a line down the middle of the edge's cells.
@@ -191,7 +193,7 @@ impl Chrome {
     /// `model` laid out on `width` × `height` cells.
     pub fn lay(model: &Model, width: usize, height: usize) -> Chrome {
         let top = model.bar_rows.clamp(1, 2).min(height.saturating_sub(2).max(1));
-        let mut c = Chrome { width, height, cells: vec![None; width * height], zones: Vec::new(), free: width, scroll: 0, cards: Vec::new(), top, boxes: Vec::new() };
+        let mut c = Chrome { width, height, cells: vec![None; width * height], zones: Vec::new(), free: width, scroll: 0, cards: Vec::new(), top, bottom: top, boxes: Vec::new() };
         if width == 0 || height == 0 {
             return c;
         }
@@ -200,12 +202,14 @@ impl Chrome {
         for z in c.zones.iter_mut().filter(|z| z.y == 0) {
             z.h = top;
         }
-        if height >= 3 {
+        if height >= c.top + c.bottom + 1 {
             c.status(model);
+        } else {
+            c.bottom = 0;
         }
         match &model.column {
-            Some(lines) if height >= top + 3 => c.column(lines, model.scroll),
-            _ if height >= top + 4 => c.tools(&model.tools),
+            Some(lines) if height >= top + c.bottom + 2 => c.column(lines, model.scroll),
+            _ if height >= top + c.bottom + 3 => c.tools(&model.tools),
             _ => {}
         }
         if let Some(open) = &model.open {
@@ -351,11 +355,13 @@ impl Chrome {
         let at = self.zones.iter().find(|z| z.y == 0 && z.action == format!("open:{}", m.id)).map(|z| z.x);
         let Some(at) = at else { return };
         let inner = m.options.iter().map(|o| o.label.chars().count() + 4).max().unwrap_or(4);
-        let w = (inner + 2).min(self.width);
+        // At least as wide as its label on the bar.
+        let label_w = self.zones.iter().find(|z| z.y == 0 && z.action == format!("open:{}", m.id)).map_or(0, |z| z.w);
+        let w = (inner + 2).max(label_w).min(self.width);
         let label = self.zones.iter().find(|z| z.y == 0 && z.action == format!("open:{}", m.id)).map(|z| z.w).unwrap_or(0);
         let x = if m.right { (at + label).saturating_sub(w).min(self.width - w) } else { at.min(self.width - w) };
         let top = self.top;
-        let h = (m.options.len() + 2).min(self.height.saturating_sub(top));
+        let h = (m.options.len() + 2).min(self.height.saturating_sub(top + self.bottom));
         if h < 3 {
             return;
         }
@@ -393,9 +399,11 @@ impl Chrome {
     /// The status line: its segments divided by rules; the keys at its
     /// right where they fit, each key in the accent and its deed quieter.
     fn status(&mut self, model: &Model) {
-        let (w, y) = (self.width, self.height - 1);
-        self.fill(0, y, w, 1, Role::Bar);
-        self.zone(0, y, w, 1, "none");
+        // As tall as the bar, its words on its first row (a bitmap shows
+        // them in the middle of its rows).
+        let (w, y) = (self.width, self.height - self.bottom);
+        self.fill(0, y, w, self.bottom, Role::Bar);
+        self.zone(0, y, w, self.bottom, "none");
         let keys: usize = model.keys.iter().map(|(k, d)| k.chars().count() + d.chars().count() + 3).sum();
         let status: usize = model.status.iter().map(|s| s.chars().count() + 3).sum();
         let fits = !model.keys.is_empty() && status + keys + 2 <= w;
@@ -424,7 +432,7 @@ impl Chrome {
         let x0 = self.width - cw;
         // A sheet over the whole screen leaves the map whole under it.
         self.free = if x0 == 0 { self.width } else { x0 };
-        let (top, bottom) = (self.top, self.height - 1);
+        let (top, bottom) = (self.top, self.height - self.bottom);
         self.fill(x0, top, cw, bottom - top, Role::Ground);
         // Its edge, a line: on a bitmap one pixel at the cell's left, the
         // column's ground right up to it.
@@ -492,7 +500,7 @@ impl Chrome {
         }
         // A box three cells square, white, framed in black, the arrow in
         // its middle.
-        let (x, y) = (right - 3, self.top + (self.height - 1 - self.top) / 2);
+        let (x, y) = (right - 3, self.top + (self.height - self.bottom - self.top) / 2);
         self.border(x, y - 1, 3, 3);
         self.put(x + 1, y, label.chars().next().unwrap_or('>'), Role::Panel);
         self.zone(x, y - 1, 3, 3, "column");
@@ -501,7 +509,7 @@ impl Chrome {
     /// The column's sections as cards, laid out on a sheet as tall as they
     /// need, `x0` the column's left.
     fn sheet(lines: &[Line], width: usize, x0: usize) -> Chrome {
-        let mut s = Chrome { width, height: 2000, cells: vec![None; width * 2000], zones: Vec::new(), free: width, scroll: 0, cards: Vec::new(), top: 0, boxes: Vec::new() };
+        let mut s = Chrome { width, height: 2000, cells: vec![None; width * 2000], zones: Vec::new(), free: width, scroll: 0, cards: Vec::new(), top: 0, bottom: 0, boxes: Vec::new() };
         // A card a cell in from the column's sides, its text two cells further.
         let (card_x, card_w) = (x0 + 2, width.saturating_sub(x0 + 4));
         let (left, end) = (card_x + 2, card_x + card_w - 2);
@@ -719,8 +727,13 @@ impl<'a> Pixels<'a> {
         // each of its pixels is its first row's cell, moved down.
         let band = c.top.max(1) * fh;
         let in_bar = py < band && c.height > 1;
+        // The status line's band likewise, from its first row to the foot.
+        let foot = c.height.saturating_sub(c.bottom) * fh;
+        let in_foot = c.bottom > 0 && c.height > c.top + c.bottom && py >= foot;
         let (cy, y) = if in_bar {
             (0, (py as isize - ((band - fh) / 2) as isize).clamp(-1, fh as isize))
+        } else if in_foot {
+            (c.height - c.bottom, (py as isize - foot as isize - ((c.bottom * fh - fh) / 2) as isize).clamp(-1, fh as isize))
         } else {
             (row, (py - row * fh) as isize)
         };
@@ -730,7 +743,7 @@ impl<'a> Pixels<'a> {
         let ink = on_row && glyph(self.font, ch, x, y as usize);
         let y = y.clamp(0, fh as isize - 1) as usize;
         // The bar's rule under it and the status line's over it.
-        let edge = (in_bar && py + 1 == band) || (cy + 1 == c.height && cy > 0 && py == cy * fh);
+        let edge = (in_bar && py + 1 == band) || (in_foot && py == foot);
         if let Some(black) = self.card_edge(px, py) {
             return Some(black);
         }
@@ -1032,7 +1045,14 @@ mod tests {
         assert!((0..24).all(|y| p.at(1 * 6, y) == Some(true)), "the brand's box, all the way down");
         let ink_rows: Vec<usize> = (0..24).filter(|&y| (6..60).any(|x| p.at(x, y) == Some(false))).collect();
         assert!(ink_rows.first().is_some_and(|&y| y >= 6) && ink_rows.last().is_some_and(|&y| y < 18), "{ink_rows:?}");
-        // A press on either row of the bar is the bar's; the tools are below it.
+        // The status line too: two rows at the foot, its rule on top, its
+        // words in the middle, clear of the rule.
+        assert_eq!(c.bottom, 2);
+        let foot = 18 * 12;
+        assert_eq!(p.at(150, foot), Some(true), "the rule over the status line");
+        let words: Vec<usize> = (foot + 1..foot + 24).filter(|&y| (6..120).any(|x| p.at(x, y) == Some(true))).collect();
+        assert!(words.first().is_some_and(|&y| y >= foot + 6), "the words clear of the rule: {words:?}");
+                // A press on either row of the bar is the bar's; the tools are below it.
         assert_eq!(c.hit(col(&c, 0, "docs"), 1), Some("link:/docs"));
         assert!(row(&c, 2).contains('┌'), "the tools' box under the bar: {}", row(&c, 2));
     }
@@ -1055,6 +1075,17 @@ mod tests {
         // The rule between + and −, inside the box, stays.
         let sep = (bx..bx + bw).find(|&x| c.cell(x, by + 1) == Some(('│', Role::Rule))).expect("a separator");
         assert!((0..12).any(|y| (0..6).any(|x| p.at(sep * 6 + x, (by + 1) * 12 + y) == Some(true))), "the separator drawn");
+    }
+
+    #[test]
+    fn a_menu_is_as_wide_as_its_label_at_least() {
+        let mut m = model();
+        m.menus[0].options = vec![Button::new("a", "style:a")];
+        m.open = Some("style".into());
+        let c = Chrome::lay(&m, 80, 24);
+        let label = c.zones.iter().find(|z| z.y == 0 && z.action == "open:style").unwrap().w;
+        let &(_, _, w, _) = c.boxes.last().unwrap();
+        assert!(w >= label, "menu {w} under its label {label}");
     }
 
     #[test]
