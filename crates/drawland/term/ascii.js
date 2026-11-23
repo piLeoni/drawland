@@ -1,5 +1,6 @@
 // Terminal ASCII: the map in plain ASCII on a green phosphor screen, as an
-// old terminal would draw it. Water in tildes, land blank, buildings in
+// old terminal would draw it. Water a tilde every cell (so the land, blank,
+// stands out of it), buildings in
 // hashes, roads in `- | / \ +`, names in capitals for places. No Braille,
 // no box drawing: it reads on any terminal, in any font.
 // Built into `drawland term` as `ascii`.
@@ -44,7 +45,7 @@ const rail = lines.of(features.tiles("rail"))
 // ---------------------------------------------------------------------------
 
 paint({ id: "land", from: page.frame, fill: { background: INK.screen } })
-paint({ id: "water", from: water, fill: { chars: ["~  ", "  ~"], color: INK.dim, background: INK.screen } })
+paint({ id: "water", from: water, fill: { chars: "~", color: INK.dim, background: INK.screen } })
 paint({ id: "parks", from: parks, fill: { chars: ",", color: INK.dim } })
 paint({ id: "buildings", from: buildings, fill: { chars: "#", color: INK.dim } })
 paint({ id: "streets", from: minor, line: { style: "ascii", color: INK.mid } })
