@@ -88,16 +88,28 @@ function cell() {
 function grid() {
   const W = main.clientWidth, H = main.clientHeight
   let w, h, ux, uy, cw, ch
+  // A screen of its own size (800 × 480) never grows past the window: there
+  // its bar, status and column would fall off the edges, and with them the
+  // way back. A bitmap takes the largest whole pixel that fits; text, whose
+  // sizes are its fonts', fills the window instead.
+  let fixed = ui.fit === "screen"
   if (bitmap) {
-    ux = uy = ui.size / devicePixelRatio
+    let size = ui.size
+    if (fixed) {
+      const most = Math.floor(Math.min(W * devicePixelRatio / START.width, H * devicePixelRatio / START.height))
+      if (most >= 1) size = Math.min(size, most)
+      else fixed = false
+    }
+    ux = uy = size / devicePixelRatio
     cw = ux; ch = uy
   } else {
     const c = cell()
     ux = c.w; uy = c.h / 2
     cw = c.w; ch = c.h
+    if (fixed && (START.width * cw > W || START.height * ch > H)) fixed = false
   }
-  w = ui.fit === "screen" ? START.width : Math.max(8, Math.floor(W / cw))
-  h = ui.fit === "screen" ? START.height : Math.max(4, Math.floor(H / ch))
+  w = fixed ? START.width : Math.max(8, Math.floor(W / cw))
+  h = fixed ? START.height : Math.max(4, Math.floor(H / ch))
   const cssW = w * cw, cssH = h * ch
   return { w, h, ux, uy, cw, ch, cssW, cssH, x: Math.round((W - cssW) / 2), y: Math.round((H - cssH) / 2), W, H }
 }
