@@ -24,7 +24,7 @@
 //! writes it and draws it again, for the editor page (`/edit?style`).
 
 use crate::chrome::{self, Host, Now, Ui};
-use crate::view::open;
+use crate::tty::open;
 use crate::{Drawer, Place, Profile};
 use drawland_core::grammar::Grammar;
 use drawland_core::paint::{Screen, ScreenKind};

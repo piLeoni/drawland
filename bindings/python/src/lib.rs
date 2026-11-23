@@ -436,7 +436,7 @@ fn graph(
     .map_err(err)
 }
 
-/// The command line, `drawland map …`, on `argv` (without the program's
+/// The command line, `drawland …`, on `argv` (without the program's
 /// name); the exit code.
 #[pyfunction]
 fn cli(py: Python<'_>, argv: Vec<String>) -> i32 {

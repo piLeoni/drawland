@@ -2,7 +2,7 @@
 // old terminal would draw it. Water in tildes, land blank, buildings in
 // hashes, roads in `- | / \ +`, names in capitals for places. No Braille,
 // no box drawing: it reads on any terminal, in any font.
-// `drawland view configs/terminal-ascii.js`.
+// `drawland term configs/terminal-ascii.js`.
 title("Terminal ASCII")
 
 // ---------------------------------------------------------------------------

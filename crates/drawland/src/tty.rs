@@ -1,4 +1,4 @@
-//! `drawland view`: a screen profile's map in the terminal, the interface
+//! `drawland term`: a screen profile's map in the terminal, the interface
 //! round it drawn in the terminal's own characters ([`crate::chrome`]): a
 //! bar on top with the styles and themes, a column that opens on the right,
 //! a status line. Keys and the mouse move it: arrows (or h j k l) and a drag
@@ -22,9 +22,26 @@ use drawland_core::paint::{Screen, ScreenKind, CELL_DOTS};
 use drawland_grid::ui::{Chrome, Palette};
 use drawland_grid::{Picture, Text};
 use drawland_grid::{Recall, Scene, View};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Instant;
+
+/// The styles `drawland term` opens without a profile, night first.
+const BUILT_IN: [(&str, &str); 2] = [("night.js", include_str!("../term/night.js")), ("day.js", include_str!("../term/day.js"))];
+
+/// The built-in styles written into `<cache>/term` (afresh each time, so an
+/// edit made with `e` lasts till the next start), and the night's path.
+pub(crate) fn built_in(cache: &Path) -> Result<PathBuf, String> {
+    let dir = cache.join("term");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for (name, text) in BUILT_IN {
+        let path = dir.join(name);
+        if std::fs::read_to_string(&path).ok().as_deref() != Some(text) {
+            std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+    }
+    Ok(dir.join(BUILT_IN[0].0))
+}
 
 /// What the map's thread is asked: a scene round `view`, or its globe.
 struct Job {
@@ -105,7 +122,7 @@ struct Drawn {
 impl Drawn {
     fn read(drawer: &Drawer, path: &Path, place: &Place) -> Result<(Drawn, (f64, f64)), String> {
         let profile = Profile::read(path)?;
-        let (grammar, screen, at) = open(drawer, &profile, place, "view")?;
+        let (grammar, screen, at) = open(drawer, &profile, place, "term")?;
         Ok((Drawn { profile, grammar, screen }, at))
     }
 }
@@ -401,7 +418,7 @@ mod terminal {
         pub fn enter() -> Result<Raw, String> {
             let mut saved: libc::termios = unsafe { std::mem::zeroed() };
             if unsafe { libc::tcgetattr(libc::STDIN_FILENO, &mut saved) } != 0 {
-                return Err("drawland view needs a terminal".into());
+                return Err("drawland term needs a terminal".into());
             }
             let mut raw = saved;
             unsafe { libc::cfmakeraw(&mut raw) };
@@ -592,7 +609,7 @@ mod terminal {
 
     impl Raw {
         pub fn enter() -> Result<Raw, String> {
-            Err("drawland view runs on macOS and Linux terminals for now".into())
+            Err("drawland term runs on macOS and Linux terminals for now".into())
         }
         pub fn suspend(&mut self) {}
         pub fn frame(&self, _: &str) {}

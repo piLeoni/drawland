@@ -6,7 +6,7 @@ The `drawland` crate (`crates/drawland`) is the host in this repository: geocodi
 
 ## Entry
 
-`crates/drawland/src/cli.rs` (`cli::run(args)`, clap) — subcommand `map`:
+`crates/drawland/src/cli.rs` (`cli::run(args)`, clap). `drawland <profile>` draws, with no verb: drawing is what the program is for (`postcard` names the built-in profile). `drawland` alone prints the help. The other two are subcommands, `serve` and `term` (a name that is also a subcommand is read as the subcommand; `./serve.js` reaches a file of that name). Until 0.4 drawing was `drawland map` and the terminal `drawland view`; 0.5 dropped both names.
 
 - Profile: `.js` (evaluate script) or `.json` (saved graph)
 - Place: `--address` (Nominatim) or `--lat` / `--lng`
@@ -15,7 +15,7 @@ The `drawland` crate (`crates/drawland`) is the host in this repository: geocodi
 - SVG export: `--decimals <0..6>`, `--per-layer`, `--slices <whole|slices|both>` (`sheets::export_svg_files`)
 - Sheets (`sheets.rs`): `output.slices` cuts the card into `columns × rows` sheets, each inset by `padding` on the card's outside edges and by `gutter / 2` on each side of every cut. With `slices.overlap`, the sheets stay one size and each runs `overlap` mm over its neighbour, n sheets of `(size + (n−1)·overlap) / n`, so neighbours carry the same strip of drawing. That lets a poster be printed in tiles: with no gutter the drawing runs to every cut, so with `overlap` at least twice the printer's unprintable edge, that edge trimmed off one sheet and laid on the next, the drawing runs on without a gap. The whole SVG crops once to the union of the sheets' inner rectangles (`Layout::overlaps`), so the shared strips are not drawn twice; each sheet's SVG has its own full copy.
 
-- A screen profile (`output.screen`) is painted instead (`Drawer::make`): `-o` names the file by extension (`.png`, `.pbm`, `.txt`, `.ans`, `.html`), `-o -` prints it; default `map.png` / `map.ans`. Subcommand `view` moves round one in the terminal (`view.rs`); `serve` shows one in a web page on this machine (`serve.rs`, `serve.html`). See [screens.md](screens.md).
+- A screen profile (`output.screen`) is painted instead (`Drawer::make`): `-o` names the file by extension (`.png`, `.pbm`, `.txt`, `.ans`, `.html`), `-o -` prints it; default `map.png` / `map.ans`. Subcommand `term` moves round one in the terminal (`tty.rs`; with no profile, the built-in night and day, `crates/drawland/term/night.js` and `day.js`, written into `<cache>/term` each start; `configs/terminal.js` and `terminal-day.js` are links to them); `serve` shows one in a web page on this machine (`serve.rs`, `serve.html`). See [screens.md](screens.md).
 
 `generate.sh` wraps common invocations.
 

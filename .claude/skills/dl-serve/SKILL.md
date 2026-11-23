@@ -21,5 +21,5 @@ description: Run draw.land locally for the user to look at — the draw.land web
 ## Notes
 
 - If a port is taken by a process you did not start, say so and do not kill it.
-- `drawland view configs/terminal.js` is the same map inside a terminal (the user runs it; it needs a TTY).
+- `drawland term configs/terminal.js` is the same map inside a terminal (the user runs it; it needs a TTY).
 - For a phone check, emulate with Chrome's DevTools protocol (390×844 @3x, touch); WebGL needs `--use-angle=swiftshader --enable-unsafe-swiftshader`.

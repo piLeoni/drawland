@@ -1,5 +1,5 @@
-// The postcard: parks, water, roads and buildings, in pen. The CLI draws it
-// when given no profile: `drawland map --lat … --lng …`.
+// The postcard: parks, water, roads and buildings, in pen. Built in:
+// `drawland postcard --lat … --lng …` draws it.
 
 output({
   width: "6in",

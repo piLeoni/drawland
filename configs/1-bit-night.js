@@ -3,7 +3,7 @@
 // of lit windows, streets and shores in white lines, the sea in white
 // waves, main roads dark between light edges, names white. The day is
 // `1-bit.js`.
-// `drawland map configs/1-bit-night.js -o map.png`.
+// `drawland configs/1-bit-night.js -o map.png`.
 title("1-bit night")
 
 // ---------------------------------------------------------------------------

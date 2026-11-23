@@ -62,7 +62,7 @@ in a call's options is worked out for the map's zoom, and
 | `map.save(path, { perLayer, slices, decimals })` / `map.files({ … })` | Write the files (their paths) / the same, unwritten |
 | `POSTCARD`, `FUNCTIONS`, `cli(argv)` | The built-in profile; every function of the library; the command line |
 
-The package has the command line too: `npx drawland map city-grain.js --lat 37.8053 --lng -122.4436`.
+The package has the command line too: `npx drawland city-grain.js --lat 37.8053 --lng -122.4436`.
 Prebuilt for macOS (arm64, x64), Linux (x64, arm64, glibc) and Windows (x64).
 How to write a style, every pattern and the full reference:
 [draw.land/docs](https://draw.land/docs). Source:

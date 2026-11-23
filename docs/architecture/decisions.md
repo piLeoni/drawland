@@ -53,3 +53,7 @@ All HTTP and filesystem live in the hosts (the CLI here, the web page's workers 
 ## Patterns are penfill's catalogue, described once
 
 penfill owns every pattern: its name, its options (kind, default, doc) and their checks. draw.land translates option values and nothing else; its d.ts pattern block, the docs' Patterns page and the swatches are generated from penfill's `describe()`. Before, draw.land kept a list of names, a per-name spacing correction table and its own parameter plumbing, and they drifted from penfill. The memory budget follows the same rule: it samples the real fill instead of keeping per-name coefficients.
+
+## The command line draws with no verb (0.5)
+
+`drawland <profile>` draws; `drawland serve` and `drawland term` are the other two. Until 0.4 drawing was `drawland map`, but a program that only makes maps gains nothing from a verb that says "map" (and to a programmer `map` reads as the data structure), and the cartography is the point of the program, so it takes no name: the extras do. `term` (once `view`) is the map in a terminal, a side door rather than the main one; it is not `ascii` because its characters are box drawing, blocks and Braille, and a bitmap profile shows in it too. With no profile it opens the built-in night and day styles, so `npx drawland term` needs no files. No alias was kept: almost nobody used 0.4's names.

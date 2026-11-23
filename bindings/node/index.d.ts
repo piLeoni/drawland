@@ -26,7 +26,7 @@ export interface Draw extends Omit<DrawOptions, 'profile' | 'graph'> {
 export declare function draw(options?: Draw): Promise<Map>
 /** The graph a profile builds, as an object; no map data is downloaded. */
 export declare function graph(options?: Draw): Record<string, unknown>
-/** The command line, `drawland map …`, on `argv` (without the program's name); the exit code. */
+/** The command line, `drawland …`, on `argv` (without the program's name); the exit code. */
 export declare function cli(argv: string[]): number
 /** The built-in postcard's script: the profile drawn when none is given. */
 export declare const POSTCARD: string

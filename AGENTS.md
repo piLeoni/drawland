@@ -47,7 +47,7 @@ Skip doc updates for trivial fixes. Follow `.cursor/rules/knowledge-base.mdc`.
 
 Try new ideas end to end on the **CLI first**: change the Rust engine (penfill
 and/or `drawland-core`), write or tweak a profile in `configs/`, and render it
-with `drawland map <profile>` (or `./generate.sh`) to look at the SVG. Only
+with `drawland <profile>` (or `./generate.sh`) to look at the SVG. Only
 once the result looks right do we carry it to the web page (its own
 repository, `../drawland-web`) and penfill's Python / Node / wasm bindings. Don't widen a
 change to every surface in the same step unless asked.

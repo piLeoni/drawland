@@ -1,6 +1,6 @@
 [package]
 name = "drawland-cli"
-description = "draw.land's command line: `drawland map` draws a profile at a place as a layered pen-plotter SVG"
+description = "draw.land's command line: `drawland <profile>` draws a profile at a place as a layered pen-plotter SVG"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

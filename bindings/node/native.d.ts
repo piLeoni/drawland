@@ -47,7 +47,7 @@ export declare class NativeGraph {
 }
 
 /**
- * The command line, `drawland map …`, on `argv` (without the program's
+ * The command line, `drawland …`, on `argv` (without the program's
  * name); the exit code.
  */
 export declare function cli(argv: Array<string>): number

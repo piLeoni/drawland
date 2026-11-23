@@ -1,4 +1,4 @@
-"""`python -m drawland map …`: the command line."""
+"""`python -m drawland …`: the command line."""
 
 import sys
 

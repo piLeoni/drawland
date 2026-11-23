@@ -1,6 +1,6 @@
 //! draw.land: a profile and a place in, the layered pen-plotter SVG out.
 //!
-//! This is the whole of what `drawland map` does, as a library: run the
+//! This is the whole of what `drawland <profile>` does, as a library: run the
 //! profile ([`drawland_script`]), look up the place, download what the graph
 //! reads (Overpass, OpenFreeMap's vector tiles, Terrarium elevation, fonts,
 //! datasets; cached on disk) and draw it ([`drawland_core`]). The command line,
@@ -23,7 +23,7 @@ pub mod globe;
 mod http;
 mod term;
 mod serve;
-mod view;
+mod tty;
 
 pub use drawland_core;
 pub use drawland_graph;

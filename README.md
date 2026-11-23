@@ -24,7 +24,7 @@ npm install drawland            # Node 18+, the command included (npx drawland)
 ```
 
 ```bash
-drawland map --address "Piazza Maggiore, Bologna" -o bologna.svg
+drawland postcard --address "Piazza Maggiore, Bologna" -o bologna.svg
 ```
 
 ## How it works
@@ -60,7 +60,7 @@ style, the one draw.land's editor and gallery use.
 | `drawland-script` | Profiles: a sandboxed JavaScript interpreter (Boa) running the library's JavaScript face; [`drawland.d.ts`](https://github.com/piLeoni/drawland/blob/main/crates/drawland-script/drawland.d.ts) describes it exactly | [crates/drawland-script](https://github.com/piLeoni/drawland/tree/main/crates/drawland-script) |
 | `drawland-ts` | TypeScript profiles: the types taken out, every line and column kept | [crates/drawland-ts](https://github.com/piLeoni/drawland/tree/main/crates/drawland-ts) |
 | `drawland` | All of the above plus everything a map reads: geocoding, Overpass, OpenFreeMap tiles, Terrarium elevation, fonts, datasets, cached on disk | [crates/drawland](https://github.com/piLeoni/drawland/tree/main/crates/drawland) |
-| `drawland` command | `drawland map <profile>` | [crates/drawland-cli](https://github.com/piLeoni/drawland/tree/main/crates/drawland-cli) |
+| `drawland` command | `drawland <profile>` | [crates/drawland-cli](https://github.com/piLeoni/drawland/tree/main/crates/drawland-cli) |
 | Python package | `import drawland`: draw a profile, or build the graph in Python | [bindings/python](https://github.com/piLeoni/drawland/tree/main/bindings/python) |
 | Node package | `require('drawland')`: the same, from Node, with TypeScript types | [bindings/node](https://github.com/piLeoni/drawland/tree/main/bindings/node) |
 | [draw.land](https://draw.land) | The web page: the engine compiled to WebAssembly, with a map, an editor and the styles | its own repository |
@@ -100,7 +100,7 @@ compose.mask({ from: areas.grow(water, "0.3mm"), occludes: ["parks"] })
 ```
 
 ```bash
-drawland map lake-merritt.js -o lake-merritt.svg
+drawland lake-merritt.js -o lake-merritt.svg
 ```
 
 <img src="https://raw.githubusercontent.com/piLeoni/drawland/main/docs/gallery/tutorial-04-masks.webp" alt="Lake Merritt, from the profile above" width="600">
@@ -117,8 +117,8 @@ Full documentation for the command line, Python, Node and Rust:
 
 ```bash
 cargo install drawland-cli        # or: pip install drawland · npm install -g drawland
-drawland map --address "Piazza Maggiore, Bologna" -o map.svg
-drawland map city-grain.js --lat 37.8771 --lng -122.2562 -o berkeley.svg
+drawland postcard --address "Piazza Maggiore, Bologna" -o map.svg
+drawland city-grain.js --lat 37.8771 --lng -122.2562 -o berkeley.svg
 ```
 
 With no profile it draws the postcard, an example built in
@@ -140,7 +140,7 @@ With no profile it draws the postcard, an example built in
 From a checkout: `./generate.sh "1730 Highland Pl, Berkeley, CA 94709"`
 writes `exports/<address>/map.svg`.
 
-A profile can be **TypeScript**: `drawland map style.ts` takes the types out
+A profile can be **TypeScript**: `drawland style.ts` takes the types out
 and runs it, with errors at the line and column you wrote.
 
 ### Python
@@ -229,7 +229,7 @@ A profile file draws the same way: `Profile::read("city-grain.js".as_ref())?`.
 
 ## Gallery
 
-Every picture below is an SVG written by `drawland map`. Each style is a
+Every picture below is an SVG written by `drawland`. Each style is a
 plain profile: open it on [draw.land](https://draw.land), save it from the
 editor, and draw it here, anywhere.
 
@@ -291,7 +291,7 @@ one with `// @ts-check`). The Node package carries the same types for
 
 ## Screens: bitmaps and text
 
-> **Experimental.** Screens, `drawland view` and `drawland serve` are new and
+> **Experimental.** Screens, `drawland term` and `drawland serve` are new and
 > may change in any release; paper is the stable part of draw.land.
 
 The same library paints screens too: a 1-bit **bitmap**, every pixel black
@@ -341,11 +341,12 @@ is the ground one of them spans, `scale: "3m"`. A character is one unit
 across and two down.
 
 ```bash
-drawland map configs/1-bit.js -o venice.png        # a 1-bit PNG (or .pbm)
-drawland map configs/terminal.js -o -              # straight to the terminal (or .ans, .txt, .html, .png)
-drawland view configs/terminal.js --address "Rialto, Venezia"   # arrows move, + and - zoom, q quits
-drawland serve configs/1-bit.js --port 8701        # the map in a web page, moved live: drag, wheel, pixel ×1–×8
-drawland serve configs/terminal.js --port 8702     # the same for text cells, side by side
+drawland configs/1-bit.js -o venice.png              # a 1-bit PNG (or .pbm)
+drawland configs/terminal.js -o -                    # straight to the terminal (or .ans, .txt, .html, .png)
+drawland term                                        # the map in this terminal, night and day built in: arrows move, + and - zoom, q quits
+drawland term configs/1-bit.js --address "Rialto, Venezia"   # any screen profile, a bitmap in Braille
+drawland serve configs/1-bit.js --port 8701          # the map in a web page, moved live: drag, wheel, pixel ×1–×8
+drawland serve configs/terminal.js --port 8702       # the same for text cells, side by side
 ```
 
 | `configs/1-bit.js` (800 × 480) | `configs/terminal.js` (120 × 44 cells) |

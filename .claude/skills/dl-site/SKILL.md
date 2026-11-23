@@ -12,7 +12,7 @@ The engine change must be done (`dl-engine`). The page is the private repository
 1. **WASM**: `./web/build-wasm.sh`.
 2. **Reference**: `node web/scripts/build-reference.mjs` (regenerates `web/src/docs/library-reference.json` from `drawland.d.ts`).
 3. **Presets**: `cargo run -q --example check_presets` → if only STALE (script positions moved), `-- --write`. A FAIL is a real error.
-4. **Use it in the styles** where it helps (`web/src/presets/*.js`). A preset must draw its own scale exactly as before unless the user asked for a new look: compare `drawland map preset.js --dump-graph` before and after (strip `at`), and render a changed scale to show the gain.
+4. **Use it in the styles** where it helps (`web/src/presets/*.js`). A preset must draw its own scale exactly as before unless the user asked for a new look: compare `drawland preset.js --dump-graph` before and after (strip `at`), and render a changed scale to show the gain.
 5. **Online docs** (`web/src/docs/`), wherever a user would look for it:
    - For developers (`Developers.jsx`): engine, faces, screens, the graph.
    - Styles, simplified (`examples/lite-*.js` + `lite.json`, `Lite.jsx`): a short real profile that teaches the idea; `scales` in `lite.json` draws it at more than one scale.

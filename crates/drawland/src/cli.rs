@@ -1,18 +1,75 @@
-//! `drawland map`: the command line, as a function of its arguments, so the
-//! binary, `pip install drawland` and `npm install drawland` run the same one.
+//! The command line, as a function of its arguments, so the binary,
+//! `pip install drawland` and `npm install drawland` run the same one.
+//! `drawland <profile>` draws a map; `drawland serve` shows a screen
+//! profile in a web page; `drawland term` moves round one in the terminal.
+//! `drawland` alone prints the help.
 
 use crate::{Drawer, ExportOptions, Made, Place, Profile, Settings, SliceExport, Term};
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use drawland_core::progress::{Event, Level, Progress};
 use std::ffi::OsString;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
 #[derive(Parser)]
-#[command(name = "drawland", version, about = "draw.land: maps drawn for pen plotters, and painted on screens")]
+#[command(
+    name = "drawland",
+    version,
+    about = "draw.land: maps drawn for pen plotters, and painted on screens",
+    args_conflicts_with_subcommands = true,
+    after_help = "Examples:\n  drawland postcard                    the built-in example, to map.svg\n  drawland city.js -o city.svg         a profile of yours\n  drawland term                        the map in this terminal"
+)]
 struct Cli {
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
+    #[command(flatten)]
+    draw: Draw,
+}
+
+/// Draw the map a profile describes: an SVG for paper, or a picture for a
+/// screen.
+#[derive(Args)]
+struct Draw {
+    /// A script (.js, .ts) or a saved graph (.json); `postcard` is built in.
+    ///
+    /// A view a script draws in a style by name
+    /// (`view({ … }, "city-grain")`) reads `city-grain.js` (or `.ts`)
+    /// beside the profile.
+    profile: Option<PathBuf>,
+    /// Print the graph the profile builds, as JSON, and stop.
+    #[arg(long)]
+    dump_graph: bool,
+    /// Street address, looked up with Nominatim. Overrides the profile.
+    #[arg(long, conflicts_with_all = ["lat", "lng"])]
+    address: Option<String>,
+    #[arg(long, requires = "lng", allow_hyphen_values = true)]
+    lat: Option<f64>,
+    #[arg(long, requires = "lat", allow_hyphen_values = true)]
+    lng: Option<f64>,
+    /// The file written: `.svg` for paper; for a screen (`output.screen`)
+    /// `.png` or `.pbm` (a bitmap), `.txt`, `.ans` or `.html` (text, or a
+    /// bitmap in Braille). `-` prints it (a screen in colour, paper as
+    /// SVG). Unset: `map.svg`, or `map.png` / `map.ans` for a screen.
+    #[arg(long = "output", short)]
+    out: Option<PathBuf>,
+    /// Coordinate decimal places in SVG output (0..6); default is full (4).
+    #[arg(long, value_parser = clap::value_parser!(u8).range(0..=6))]
+    decimals: Option<u8>,
+    /// Write one SVG file per top-level layer (`<stem>-<layer>.svg`).
+    #[arg(long)]
+    per_layer: bool,
+    /// Which files to write when the output is cut into slices.
+    #[arg(long, value_enum, default_value_t = SlicesArg::Both)]
+    slices: SlicesArg,
+    /// Response cache: Overpass replies and Nominatim lookups.
+    #[arg(long, default_value = "cache")]
+    cache: PathBuf,
+    /// Use only cached responses; never touch the network for OSM data.
+    #[arg(long)]
+    offline: bool,
+    /// Download again even when the reply is cached.
+    #[arg(long, conflicts_with = "offline")]
+    refresh: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, ValueEnum)]
@@ -37,78 +94,39 @@ const POSTCARD_NAME: &str = "postcard";
 
 #[derive(Subcommand)]
 enum Command {
-    /// Build the map SVG for a place.
-    Map {
-        /// Profile: a script (.js, .ts) or a saved graph (.json). `postcard`, the
-        /// default, is an example built in. A view a script draws in a style
-        /// by name (`view({ … }, "city-grain")`) reads `city-grain.js` (or
-        /// `.ts`) beside the profile.
-        #[arg(default_value = POSTCARD_NAME)]
-        profile: PathBuf,
-        /// Print the graph the profile builds, as JSON, and stop.
-        #[arg(long)]
-        dump_graph: bool,
-        /// Street address, looked up with Nominatim. Overrides the profile.
-        #[arg(long, conflicts_with_all = ["lat", "lng"])]
-        address: Option<String>,
-        #[arg(long, requires = "lng", allow_hyphen_values = true)]
-        lat: Option<f64>,
-        #[arg(long, requires = "lat", allow_hyphen_values = true)]
-        lng: Option<f64>,
-        /// The file written: `.svg` for paper; for a screen (`output.screen`)
-        /// `.png` or `.pbm` (a bitmap), `.txt`, `.ans` or `.html` (text, or a
-        /// bitmap in Braille). `-` prints it (a screen in colour, paper as
-        /// SVG). Unset:
-        /// `map.svg`, or `map.png` / `map.ans` for a screen.
-        #[arg(long = "output", short)]
-        out: Option<PathBuf>,
-        /// Coordinate decimal places in SVG output (0..6); default is full (4).
-        #[arg(long, value_parser = clap::value_parser!(u8).range(0..=6))]
-        decimals: Option<u8>,
-        /// Write one SVG file per top-level layer (`<stem>-<layer>.svg`).
-        #[arg(long)]
-        per_layer: bool,
-        /// Which files to write when the output is cut into slices.
-        #[arg(long, value_enum, default_value_t = SlicesArg::Both)]
-        slices: SlicesArg,
-        /// Response cache: Overpass replies and Nominatim lookups.
-        #[arg(long, default_value = "cache")]
-        cache: PathBuf,
-        /// Use only cached responses; never touch the network for OSM data.
-        #[arg(long)]
-        offline: bool,
-        /// Download again even when the reply is cached.
-        #[arg(long, conflicts_with = "offline")]
-        refresh: bool,
-    },
-    /// Move round a screen profile's map in the terminal, its interface
-    /// drawn in characters: arrows (or h j k l) and a drag move, + - and the
-    /// wheel zoom, s picks a style, t a theme, p opens the panel, e edits
-    /// the style in $EDITOR, q quits. The screen is the terminal's size.
-    View {
-        /// A profile whose output is a screen (`output({ screen: … })`).
-        profile: PathBuf,
-        /// Street address, looked up with Nominatim. Overrides the profile.
-        #[arg(long, conflicts_with_all = ["lat", "lng"])]
-        address: Option<String>,
-        #[arg(long, requires = "lng", allow_hyphen_values = true)]
-        lat: Option<f64>,
-        #[arg(long, requires = "lat", allow_hyphen_values = true)]
-        lng: Option<f64>,
-        #[arg(long, default_value = "cache")]
-        cache: PathBuf,
-        #[arg(long)]
-        offline: bool,
-    },
-    /// Show a screen profile's map in a web page on this machine, its
-    /// interface drawn in the screen's own cells or pixels: drag, arrows and
-    /// the wheel move it; the styles beside it of the same kind are in its
-    /// menu, each editable in the page. One kind a port: run one for each.
+    /// A screen profile's map in a web page on this machine.
+    ///
+    /// Its interface is drawn in the screen's own cells or pixels: drag,
+    /// arrows and the wheel move it; the styles beside it of the same kind
+    /// are in its menu, each editable in the page. One kind a port: run one
+    /// for each.
     Serve {
         /// A profile whose output is a screen (`output({ screen: … })`).
         profile: PathBuf,
         #[arg(long, default_value_t = 8700)]
         port: u16,
+        /// Street address, looked up with Nominatim. Overrides the profile.
+        #[arg(long, conflicts_with_all = ["lat", "lng"])]
+        address: Option<String>,
+        #[arg(long, requires = "lng", allow_hyphen_values = true)]
+        lat: Option<f64>,
+        #[arg(long, requires = "lat", allow_hyphen_values = true)]
+        lng: Option<f64>,
+        #[arg(long, default_value = "cache")]
+        cache: PathBuf,
+        #[arg(long)]
+        offline: bool,
+    },
+    /// The map in this terminal, drawn in characters.
+    ///
+    /// Arrows (or h j k l) and a drag move, + - and the wheel zoom, s picks
+    /// a style, n turns the names on and off, p opens the panel, e edits the
+    /// style in $EDITOR, q quits. Without a profile, the built-in night and
+    /// day, written into the cache folder.
+    Term {
+        /// A profile whose output is a screen (`output({ screen: … })`);
+        /// the screen styles beside it are in its menu.
+        profile: Option<PathBuf>,
         /// Street address, looked up with Nominatim. Overrides the profile.
         #[arg(long, conflicts_with_all = ["lat", "lng"])]
         address: Option<String>,
@@ -144,32 +162,38 @@ where
             return if e.use_stderr() { 2 } else { 0 };
         }
     };
-    let (profile, dump_graph, address, lat, lng, out, decimals, per_layer, slices, cache, offline, refresh) = match cli.command {
-        Command::Map { profile, dump_graph, address, lat, lng, out, decimals, per_layer, slices, cache, offline, refresh } => {
-            (profile, dump_graph, address, lat, lng, out, decimals, per_layer, slices, cache, offline, refresh)
+    let done = |result: Result<(), String>, profile: &Path| match result {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("{}: {e}", profile.display());
+            1
         }
-        Command::View { profile, address, lat, lng, cache, offline } => {
-            let drawer = Drawer::new(Settings { cache, offline, refresh: false });
-            let result = crate::view::run(&drawer, &profile, &Place { address, lat, lng });
-            return match result {
-                Ok(()) => 0,
-                Err(e) => {
-                    eprintln!("{}: {e}", profile.display());
-                    1
-                }
+    };
+    match cli.command {
+        Some(Command::Term { profile, address, lat, lng, cache, offline }) => {
+            let profile = match profile {
+                Some(p) => p,
+                None => match crate::tty::built_in(&cache) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        eprintln!("{e}");
+                        return 1;
+                    }
+                },
             };
-        }
-        Command::Serve { profile, port, address, lat, lng, cache, offline } => {
             let drawer = Drawer::new(Settings { cache, offline, refresh: false });
-            let result = crate::serve::run(&drawer, &profile, &Place { address, lat, lng }, port);
-            return match result {
-                Ok(()) => 0,
-                Err(e) => {
-                    eprintln!("{}: {e}", profile.display());
-                    1
-                }
-            };
+            return done(crate::tty::run(&drawer, &profile, &Place { address, lat, lng }), &profile);
         }
+        Some(Command::Serve { profile, port, address, lat, lng, cache, offline }) => {
+            let drawer = Drawer::new(Settings { cache, offline, refresh: false });
+            return done(crate::serve::run(&drawer, &profile, &Place { address, lat, lng }, port), &profile);
+        }
+        None => {}
+    }
+    let Draw { profile, dump_graph, address, lat, lng, out, decimals, per_layer, slices, cache, offline, refresh } = cli.draw;
+    let Some(profile) = profile else {
+        let _ = Cli::command().print_help();
+        return 0;
     };
     let located = |e: String| format!("{}: {e}", profile.display());
     if dump_graph {
@@ -239,5 +263,32 @@ where
             0
         }
         Err(_) => 1,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_profile_draws_and_the_extras_are_commands() {
+        let cli = Cli::try_parse_from(["drawland", "city.js", "-o", "city.svg"]).unwrap();
+        assert!(cli.command.is_none());
+        assert_eq!(cli.draw.profile.as_deref(), Some(Path::new("city.js")));
+        let cli = Cli::try_parse_from(["drawland", "term"]).unwrap();
+        assert!(matches!(cli.command, Some(Command::Term { profile: None, .. })));
+        let cli = Cli::try_parse_from(["drawland", "serve", "1-bit.js", "--port", "8701"]).unwrap();
+        assert!(matches!(cli.command, Some(Command::Serve { port: 8701, .. })));
+        // Bare, nothing to draw: the help.
+        assert!(Cli::try_parse_from(["drawland"]).unwrap().draw.profile.is_none());
+    }
+
+    #[test]
+    fn the_built_in_styles_are_written_and_found() {
+        let cache = std::env::temp_dir().join(format!("drawland-term-{}", std::process::id()));
+        let night = crate::tty::built_in(&cache).unwrap();
+        let names: Vec<String> = crate::chrome::styles(&night, None).into_iter().map(|s| s.name).collect();
+        assert_eq!(names, ["night", "day"]);
+        let _ = std::fs::remove_dir_all(&cache);
     }
 }

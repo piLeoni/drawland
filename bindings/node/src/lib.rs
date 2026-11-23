@@ -360,7 +360,7 @@ pub fn properties() -> Vec<String> {
 #[napi]
 pub const LIBRARY: &str = drawland::drawland_script::LIBRARY;
 
-/// The command line, `drawland map …`, on `argv` (without the program's
+/// The command line, `drawland …`, on `argv` (without the program's
 /// name); the exit code.
 #[napi]
 pub fn cli(argv: Vec<String>) -> i32 {

@@ -1,4 +1,4 @@
-//! The interface round a screen's map, the same in `drawland view` (a
+//! The interface round a screen's map, the same in `drawland term` (a
 //! terminal) and `drawland serve` (a page): what its bar, menus, column and
 //! status line hold ([`model`]), laid out and drawn by
 //! [`drawland_grid::ui`]. The state it shows ([`Ui`]) is the host's.
@@ -144,7 +144,7 @@ fn screen_kind(text: &str) -> Option<ScreenKind> {
 /// Which host draws the interface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Host {
-    /// `drawland view`: the terminal is the screen; it quits.
+    /// `drawland term`: the terminal is the screen; it quits.
     Terminal,
     /// `drawland serve`: a page; its sizes and its window or screen fit.
     Page,

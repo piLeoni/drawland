@@ -4,7 +4,7 @@
 // main roads white between black edges; names in a pixel
 // font, each with a pixel of clear screen round its letters. The night is
 // `1-bit-night.js`.
-// `drawland map configs/1-bit.js -o map.png`.
+// `drawland configs/1-bit.js -o map.png`.
 title("1-bit day")
 
 // ---------------------------------------------------------------------------
