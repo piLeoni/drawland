@@ -13,7 +13,7 @@ output({
   lng: 12.3358,
   scale: "8m", // the ground one character spans (a row, twice that)
   projection: "webmercator",
-  screen: { kind: "text", width: 120, height: 44 },
+  screen: { kind: "text", width: "120ch", height: "44ch" },
 })
 
 const INK = {

@@ -8,6 +8,51 @@ use serde::de::{self, Deserializer, Visitor};
 use serde::{Deserialize, Serialize, Serializer};
 use std::fmt;
 
+/// A screen's unit written after a number: `"3px"` a bitmap's pixels,
+/// `"1ch"` a text screen's characters (a cell's width; a row is `2ch`).
+/// The number alone; which unit, `"px"` or `"ch"`.
+pub fn screen_length(text: &str) -> Option<(f64, &'static str)> {
+    let s = text.trim();
+    let (number, unit) = if let Some(n) = s.strip_suffix("px") {
+        (n, "px")
+    } else if let Some(n) = s.strip_suffix("ch") {
+        (n, "ch")
+    } else {
+        return None;
+    };
+    let n: f64 = number.trim_end().parse().ok()?;
+    n.is_finite().then_some((n, unit))
+}
+
+/// A paper length's unit, when `text` is one (`"0.3mm"`, `"1in"`): written
+/// on a screen, it is the wrong medium.
+fn paper_unit(text: &str) -> Option<&'static str> {
+    let s = text.trim();
+    ["mm", "cm", "in"].into_iter().find(|u| s.strip_suffix(u).is_some_and(|n| n.trim_end().parse::<f64>().is_ok()))
+}
+
+/// The lengths written with a screen's unit in `value` (a look, a halo)
+/// made numbers, every unit written (`px`, `ch`, or a paper unit) added to
+/// `units`: whether they fit the screen is the graph's check.
+pub fn screen_units(value: &mut serde_json::Value, units: &mut Vec<&'static str>) {
+    match value {
+        serde_json::Value::String(s) => {
+            if let Some((n, unit)) = screen_length(s) {
+                // A whole count stays whole: most screen lengths are.
+                *value = if n.fract() == 0.0 && n.abs() < 1e15 { serde_json::json!(n as i64) } else { serde_json::json!(n) };
+                units.push(unit);
+            } else if let Some(unit) = paper_unit(s) {
+                units.push(unit);
+            }
+        }
+        serde_json::Value::Array(a) => a.iter_mut().for_each(|v| screen_units(v, units)),
+        serde_json::Value::Object(m) => m.values_mut().for_each(|v| screen_units(v, units)),
+        _ => {}
+    }
+    units.sort_unstable();
+    units.dedup();
+}
+
 /// A length in millimetres. Deserializes from a bare number (mm) or a string
 /// with an optional unit: `mm`, `cm`, `in`, `m`.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -28,6 +73,7 @@ pub fn parse_length_mm(text: &str) -> Result<f64, String> {
         "cm" => 10.0,
         "m" => 1000.0,
         "in" | "inch" | "inches" | "\"" => 25.4,
+        "px" | "ch" => return Err(format!("{text:?} counts a screen's {}: this length is on paper, in mm (a screen is output({{ screen: … }}), painted with paint)", if unit.trim() == "px" { "pixels" } else { "characters" })),
         other => return Err(format!("unknown unit {other:?} in {text:?}")),
     };
     // Nanometre rounding so "6in" is exactly 152.4, not 152.39999999999998.

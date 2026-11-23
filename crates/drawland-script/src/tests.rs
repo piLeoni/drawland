@@ -1046,6 +1046,38 @@ fn a_screen_is_painted_layer_by_layer() {
 }
 
 #[test]
+fn a_screen_counts_in_px_or_ch_and_says_a_wrong_unit() {
+    // Written in the screen's unit, a length is that many pixels or cells.
+    let g = evaluate(
+        "output({ lat: 45.43, lng: 12.33, screen: { kind: 'bitmap', width: '800px', height: '480px' } })\n\
+         paint({ id: 'roads', from: lines.of(features.tiles('roads')), line: { width: '3px' }, halo: '1px' })\n\
+         paint({ id: 'names', from: features.tiles('place:*'), text: { spacing: ['step', ['zoom'], '100px', 12, '200px'] } })\n",
+    )
+    .unwrap();
+    let s = g.output.screen.unwrap();
+    assert_eq!((s.width, s.height), (800, 480));
+    assert_eq!(g.to_json()["paint"][0]["line"]["width"], 3);
+    assert_eq!(g.paint[0].halo, drawland_core::paint::Halo(1, 1));
+    assert_eq!(g.to_json()["paint"][1]["text"]["spacing"][2], 100);
+    // A text screen's characters on a bitmap, a bitmap's pixels on text,
+    // millimetres on either: each said, by its paint entry.
+    let e = err("output({ lat: 0, lng: 0, screen: { kind: 'bitmap', width: 80, height: 24 } })\n\
+         paint({ id: 'roads', from: lines.of(features.tiles('roads')), line: { width: '2ch' } })\n");
+    assert!(e.message.contains("\"roads\"") && e.message.contains("ch is the other screen's unit"), "{}", e.message);
+    let e = err("output({ lat: 0, lng: 0, screen: { kind: 'text', width: 80, height: 24 } })\n\
+         paint({ id: 'roads', from: lines.of(features.tiles('roads')), line: { width: 1 }, halo: '1px' })\n");
+    assert!(e.message.contains("write ch"), "{}", e.message);
+    let e = err("output({ lat: 0, lng: 0, screen: { kind: 'text', width: 80, height: 24 } })\n\
+         paint({ id: 'names', from: features.tiles('place:*'), text: { spacing: '5mm' } })\n");
+    assert!(e.message.contains("mm measures paper"), "{}", e.message);
+    let e = err("output({ lat: 0, lng: 0, screen: { kind: 'text', width: '80px', height: 24 } })\n");
+    assert!(e.message.contains("counts ch, not px"), "{}", e.message);
+    // On paper a screen's unit is said too.
+    let e = err("output({ lat: 0, lng: 0, width: '100px', height: 100 })\n");
+    assert!(e.message.contains("counts a screen's pixels"), "{}", e.message);
+}
+
+#[test]
 fn a_look_can_be_a_mapbox_expression() {
     let g = evaluate(
         "output({ lat: 45.43, lng: 12.33, screen: { kind: 'bitmap', width: 100, height: 30 } })\n\

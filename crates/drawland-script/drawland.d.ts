@@ -22,6 +22,14 @@ declare class Lines {
 /** A length: a number of millimetres, or a string with a unit (`"0.5mm"`, `"6in"`, `"2cm"`). */
 type Length = number | `${number}mm` | `${number}cm` | `${number}in` | `${number}m`
 
+/**
+ * A screen length: a number of the screen's units, or written in them,
+ * `"3px"` on a bitmap (pixels), `"2ch"` on text (characters; a row is two
+ * characters tall). The other screen's unit, or paper's (`"0.5mm"`), is an
+ * error: the unit says which medium the style is for.
+ */
+type ScreenLength = number | `${number}px` | `${number}ch`
+
 /** One value or several, or `true` for any value and `false` for none. */
 type TagValue = string | string[] | boolean
 
@@ -613,10 +621,10 @@ interface OutputOptions {
 /** The screen an output is painted on. */
 interface Screen {
   kind: "bitmap" | "text"
-  /** Pixels across (bitmap) or columns (text). */
-  width: number
+  /** Pixels across (bitmap, `800` or `"800px"`) or columns (text, `120` or `"120ch"`). */
+  width: ScreenLength
   /** Pixels down (bitmap) or rows (text). */
-  height: number
+  height: ScreenLength
   /** White ink on black (an OLED): the bitmap's pixels flipped as it is written. */
   invert?: boolean
 }
@@ -689,10 +697,10 @@ interface FillPaint {
 
 /** How lines are drawn on a screen, with no anti-aliasing. */
 interface LinePaint {
-  /** Bitmap: pixels across. Default 1. */
-  width?: Styled<number>
+  /** Bitmap: pixels across (`3` or `"3px"`). Default 1. */
+  width?: Styled<ScreenLength>
   /** Bitmap: pixels on, pixels off. */
-  dash?: Styled<[number, number]>
+  dash?: Styled<[ScreenLength, ScreenLength]>
   /** Bitmap: `"black"` (default) or `"white"`. */
   ink?: Styled<"black" | "white">
   /**
@@ -716,11 +724,11 @@ interface TextPaint {
   /** Bitmap: a pixel font (Spleen). Default `"spleen-6x12"`. */
   font?: Styled<"spleen-5x8" | "spleen-6x12" | "spleen-8x16" | "spleen-12x24">
   /** A mark at a place's point, its name beside it: a character on text (`"•"`), a dot so many pixels across on a bitmap (`4`). */
-  marker?: Styled<string | number>
+  marker?: Styled<string | ScreenLength>
   /** Pixels or cells between two labels of the same name. Default 60. */
-  spacing?: Styled<number>
+  spacing?: Styled<ScreenLength>
   /** Clear pixels or cells kept between this layer's names and any other's. Default 1. */
-  padding?: Styled<number>
+  padding?: Styled<ScreenLength>
   /** Bitmap: `"black"` (default) or `"white"`. */
   ink?: Styled<"black" | "white">
   color?: Styled<Color>
@@ -735,7 +743,7 @@ interface PaintBase {
    * pixels or cells: one for both ways, or `[across, down]`. On a bitmap the
    * halo is the other ink (white round black).
    */
-  halo?: number | [number, number]
+  halo?: ScreenLength | [ScreenLength, ScreenLength]
   /** Shown from this zoom on (Mapbox's `minzoom`). */
   minzoom?: number
   /** Shown below this zoom (Mapbox's `maxzoom`). */

@@ -16,7 +16,7 @@ output({
   lng: 12.3358,
   scale: "3m", // the ground one pixel spans
   projection: "webmercator",
-  screen: { kind: "bitmap", width: 800, height: 480 },
+  screen: { kind: "bitmap", width: "800px", height: "480px" },
 })
 
 const MAJOR = ["motorway", "trunk", "primary", "secondary"]

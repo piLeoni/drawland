@@ -44,8 +44,7 @@ pub enum ScreenKind {
 /// `output({ screen: { kind: "text", width: 120, height: 40 } })`: the
 /// output is a screen this many pixels (a bitmap) or cells (text) across and
 /// down, and its size in units follows from it ([`Screen::size`]).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Screen {
     pub kind: ScreenKind,
     /// Pixels or columns.
@@ -56,6 +55,43 @@ pub struct Screen {
     /// written. Text ignores it; its colours say.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub invert: bool,
+}
+
+impl<'de> Deserialize<'de> for Screen {
+    /// Width and height a number, or written in the screen's unit:
+    /// `"800px"` on a bitmap, `"120ch"` on text (the other unit refused).
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Screen, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Raw {
+            kind: ScreenKind,
+            width: serde_json::Value,
+            height: serde_json::Value,
+            #[serde(default)]
+            invert: bool,
+        }
+        let r = Raw::deserialize(d)?;
+        let own = match r.kind {
+            ScreenKind::Bitmap => "px",
+            ScreenKind::Text => "ch",
+        };
+        let count = |k: &str, v: &serde_json::Value| -> Result<u32, D::Error> {
+            let n = match v {
+                serde_json::Value::Number(n) => n.as_f64(),
+                serde_json::Value::String(s) => match crate::units::screen_length(s) {
+                    Some((n, u)) if u == own => Some(n),
+                    Some((_, u)) => return Err(serde::de::Error::custom(format!("output.screen.{k}: a {} screen counts {own}, not {u}", if own == "px" { "bitmap" } else { "text" }))),
+                    None => None,
+                },
+                _ => None,
+            };
+            match n {
+                Some(n) if n >= 0.0 && n.fract() == 0.0 && n <= u32::MAX as f64 => Ok(n as u32),
+                _ => Err(serde::de::Error::custom(format!("output.screen.{k} is a whole number of {own}, like 120 or \"120{own}\", got {v}"))),
+            }
+        };
+        Ok(Screen { kind: r.kind, width: count("width", &r.width)?, height: count("height", &r.height)?, invert: r.invert })
+    }
 }
 
 impl Screen {
@@ -200,13 +236,15 @@ impl Serialize for Halo {
 
 impl<'de> Deserialize<'de> for Halo {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Halo, D::Error> {
+        let mut v = serde_json::Value::deserialize(d)?;
+        crate::units::screen_units(&mut v, &mut Vec::new());
         #[derive(Deserialize)]
         #[serde(untagged)]
         enum Raw {
             One(u32),
             Two([u32; 2]),
         }
-        Ok(match Raw::deserialize(d)? {
+        Ok(match Raw::deserialize(v).map_err(serde::de::Error::custom)? {
             Raw::One(n) => Halo(n, n),
             Raw::Two([x, y]) => Halo(x, y),
         })
@@ -567,6 +605,9 @@ pub struct Style {
     /// its default: the look itself when there is none.
     base: Look,
     reads: crate::expr::Reads,
+    /// The units its lengths were written in (`px`, `ch`, a paper unit):
+    /// the graph checks they are the screen's.
+    units: Vec<&'static str>,
     resolved: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, Option<Look>>>>,
 }
 
@@ -591,6 +632,13 @@ impl Style {
             "text" => "text",
             other => return Err(format!("a look is fill, line or text, not {other}")),
         };
+        let mut body = body;
+        let mut units = Vec::new();
+        crate::units::screen_units(&mut body, &mut units);
+        // A look paints a screen: paper's lengths have no place in it.
+        if let Some(u) = units.iter().find(|u| !matches!(**u, "px" | "ch")) {
+            return Err(format!("{kind}: {u} measures paper; a screen counts px (a bitmap) or ch (text), or a bare number"));
+        }
         let raw = match body {
             serde_json::Value::Object(m) => m,
             serde_json::Value::Null => serde_json::Map::new(),
@@ -626,7 +674,7 @@ impl Style {
         if exprs.is_empty() {
             base.validate().map_err(|m| format!("{kind}: {m}"))?;
         }
-        Ok(Style { kind, raw, exprs, base, reads, resolved: Default::default() })
+        Ok(Style { kind, raw, exprs, base, reads, units, resolved: Default::default() })
     }
 
     /// A style of one look, no expression in it.
@@ -635,7 +683,21 @@ impl Style {
             serde_json::Value::Object(m) => m,
             _ => serde_json::Map::new(),
         };
-        Style { kind: look.key(), raw, exprs: Vec::new(), base: look, reads: Default::default(), resolved: Default::default() }
+        Style { kind: look.key(), raw, exprs: Vec::new(), base: look, reads: Default::default(), units: Vec::new(), resolved: Default::default() }
+    }
+
+    /// The units its lengths were written in (`px`, `ch`, `mm`…), and those
+    /// of what is painted with it (its paint entry's halo).
+    pub fn units(&self) -> &[&'static str] {
+        &self.units
+    }
+
+    /// The same, with `more` units written beside it.
+    pub fn and_units(mut self, more: &[&'static str]) -> Style {
+        self.units.extend_from_slice(more);
+        self.units.sort_unstable();
+        self.units.dedup();
+        self
     }
 
     /// `fill`, `line` or `text`.

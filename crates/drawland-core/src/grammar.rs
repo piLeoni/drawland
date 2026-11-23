@@ -2417,6 +2417,18 @@ fn validate_paint(g: &Grammar) -> Result<(), GrammarError> {
             return Err(fail(m));
         }
     }
+    if let Some(screen) = g.output.screen {
+        let (own, other, medium) = match screen.kind {
+            crate::paint::ScreenKind::Bitmap => ("px", "ch", "a bitmap counts pixels"),
+            crate::paint::ScreenKind::Text => ("ch", "px", "a text screen counts characters"),
+        };
+        for p in &g.paint {
+            if let Some(u) = p.look.units().iter().find(|u| **u != own) {
+                let why = if *u == other { format!("{u} is the other screen's unit") } else { format!("{u} measures paper") };
+                return Err(GrammarError::Invalid(located(&format!("paint {:?}: {why}; {medium}: write {own}, or a bare number", p.id), p.at)));
+            }
+        }
+    }
     if !g.paint.is_empty() && g.output.screen.is_none() {
         return Err(GrammarError::Invalid("paint covers a screen: give the output one, output({ screen: { kind, width, height } })".into()));
     }

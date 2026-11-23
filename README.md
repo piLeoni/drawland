@@ -338,7 +338,10 @@ options (a road class, a fill's spacing) is worked out the same way.
 On a screen every length counts pixels or characters, not millimetres: a
 buffer of 2 is two pixels, `page.width` is the screen's width, and the scale
 is the ground one of them spans, `scale: "3m"`. A character is one unit
-across and two down.
+across and two down. A length can say its unit, `"3px"` on a bitmap and
+`"2ch"` on text (`screen: { kind: "text", width: "120ch", height: "44ch" }`),
+and the wrong one is an error: `px` on a text screen, `ch` on a bitmap, `mm`
+in a `paint`, or `px` on paper. The unit tells which medium a style is for.
 
 ```bash
 drawland configs/1-bit.js -o venice.png              # a 1-bit PNG (or .pbm)

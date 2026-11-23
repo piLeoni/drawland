@@ -1342,11 +1342,17 @@ impl Graph {
         let (minzoom, maxzoom) = (zoom("minzoom")?, zoom("maxzoom")?);
         let filter = spec.get("filter").map(Arg::to_json);
         let shown = Shown::new(minzoom, maxzoom, filter).or_else(|e| self.fail(format!("paint {id:?}: {e}")))?;
+        let mut halo_units = Vec::new();
         let halo: Halo = match spec.get("halo") {
             None | Some(Arg::Null) => Halo::default(),
-            Some(h) => serde_json::from_value(h.to_json())
-                .or_else(|_| self.fail(format!("paint {id:?}: halo is pixels or cells, n or [across, down], got {}", describe(Some(h)))))?,
+            Some(h) => {
+                let mut v = h.to_json();
+                drawland_core::units::screen_units(&mut v, &mut halo_units);
+                serde_json::from_value(v)
+                    .or_else(|_| self.fail(format!("paint {id:?}: halo is pixels or cells, n or [across, down], got {}", describe(Some(h)))))?
+            }
         };
+        let look = look.and_units(&halo_units);
         Ok(Arg::Str(self.add_paint(id, &from, look, shown, halo)?))
     }
 
