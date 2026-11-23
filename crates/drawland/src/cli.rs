@@ -287,7 +287,7 @@ mod tests {
     fn the_built_in_styles_are_written_and_found() {
         let cache = std::env::temp_dir().join(format!("drawland-term-{}", std::process::id()));
         let night = crate::tty::built_in(&cache).unwrap();
-        let names: Vec<String> = crate::chrome::styles(&night, None).into_iter().map(|s| s.name).collect();
+        let names: Vec<String> = crate::styles::beside(&night, None).into_iter().map(|s| s.style.name).collect();
         assert_eq!(names, ["night", "1-bit", "1-bit-chart", "1-bit-night", "ascii", "day"]);
         let _ = std::fs::remove_dir_all(&cache);
     }

@@ -857,6 +857,7 @@ dependencies = [
  "drawland-core",
  "geo",
  "png 0.18.1",
+ "serde_json",
 ]
 
 [[package]]

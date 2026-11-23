@@ -14,7 +14,8 @@
 //! globe is painted on that thread too, the last one shown till the next
 //! comes. The wheel zooms in upward, as a web map's does.
 
-use crate::chrome::{self, Host, Now, Style, Ui};
+use drawland_grid::chrome::{self, Host, Now, Ui};
+use crate::styles::Found;
 use crate::{Drawer, Place, Profile};
 use drawland_core::frame::Frame;
 use drawland_core::grammar::Grammar;
@@ -137,7 +138,8 @@ impl Drawn {
 
 pub fn run(drawer: &Drawer, path: &Path, place: &Place) -> Result<(), String> {
     let (mut drawn, (mut lng, mut lat)) = Drawn::read(drawer, path, place)?;
-    let styles = chrome::styles(path, None);
+    let found = crate::styles::beside(path, None);
+    let styles: Vec<chrome::Style> = found.iter().map(|f| f.style.clone()).collect();
     let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let mut ui = Ui::new(&name, drawn.screen.kind);
     // The style drawn now, by name: the one the menu chose once it is read.
@@ -209,7 +211,7 @@ pub fn run(drawer: &Drawer, path: &Path, place: &Place) -> Result<(), String> {
             // comes), else a frame of the scene (a new one asked for when
             // the view leaves it).
             let t = Instant::now();
-            let far = crate::globe::far_view(&view);
+            let far = drawland_grid::globe::far_view(&view);
             let mut send = |globe_job: bool, asked: &mut Option<(u64, bool, View, bool)>| {
                 next_id += 1;
                 let _ = ask.send(Job { id: next_id, generation, profile: drawn.profile.clone(), grammar: drawn.grammar.clone(), view, globe: globe_job, names: ui.names });
@@ -298,7 +300,7 @@ pub fn run(drawer: &Drawer, path: &Path, place: &Place) -> Result<(), String> {
             let Some(action) = action else { continue };
             if ui.act(&action) {
                 if ui.style != current {
-                    if let Some(style) = styles.iter().find(|st| st.name == ui.style) {
+                    if let Some(style) = found.iter().find(|f| f.style.name == ui.style) {
                         switch(drawer, &mut drawn, style, (lng, lat), &mut error);
                         current = ui.style.clone();
                         again = true;
@@ -310,11 +312,11 @@ pub fn run(drawer: &Drawer, path: &Path, place: &Place) -> Result<(), String> {
             match verb {
                 "zoom" => zoom += arg.parse::<f64>().unwrap_or(0.0),
                 "reload" => {
-                    reload(drawer, &mut drawn, &styles, &current, path, (lng, lat), &mut error);
+                    reload(drawer, &mut drawn, &found, &current, path, (lng, lat), &mut error);
                     again = true;
                 }
                 "edit" => {
-                    let file = styles.iter().find(|st| st.name == ui.style).map(|st| st.path.clone()).unwrap_or_else(|| path.to_path_buf());
+                    let file = found.iter().find(|f| f.style.name == ui.style).map(|f| f.path.clone()).unwrap_or_else(|| path.to_path_buf());
                     term.suspend();
                     let editor = std::env::var("VISUAL").or_else(|_| std::env::var("EDITOR")).unwrap_or_else(|_| "vi".into());
                     let ran = std::process::Command::new("sh").arg("-c").arg(format!("{editor} \"$1\"")).arg("sh").arg(&file).status();
@@ -322,7 +324,7 @@ pub fn run(drawer: &Drawer, path: &Path, place: &Place) -> Result<(), String> {
                     if let Err(e) = ran {
                         error = Some(format!("{editor}: {e}"));
                     }
-                    reload(drawer, &mut drawn, &styles, &current, path, (lng, lat), &mut error);
+                    reload(drawer, &mut drawn, &found, &current, path, (lng, lat), &mut error);
                     again = true;
                 }
                 "link" => {
@@ -345,7 +347,7 @@ pub fn run(drawer: &Drawer, path: &Path, place: &Place) -> Result<(), String> {
             let s = drawn.grammar.output.scale.0 * 2f64.powf(-zoom);
             // From ten centimetres a unit to the whole globe on the screen.
             let units = (drawn.grammar.output.width.0, drawn.grammar.output.height.0);
-            drawn.grammar.output.scale.0 = crate::globe::clamp(s, units);
+            drawn.grammar.output.scale.0 = drawland_grid::globe::clamp(s, units);
         }
             if again {
                 generation += 1;
@@ -358,7 +360,7 @@ pub fn run(drawer: &Drawer, path: &Path, place: &Place) -> Result<(), String> {
 }
 
 /// Draw `style` from now on, at the same place and the same ground a cell.
-fn switch(drawer: &Drawer, drawn: &mut Drawn, style: &Style, (lng, lat): (f64, f64), error: &mut Option<String>) {
+fn switch(drawer: &Drawer, drawn: &mut Drawn, style: &Found, (lng, lat): (f64, f64), error: &mut Option<String>) {
     match Drawn::read(drawer, &style.path, &Place::at(lat, lng)) {
         Ok((mut next, _)) => {
             let k = units_a_cell(drawn.screen.kind) / units_a_cell(next.screen.kind);
@@ -366,14 +368,14 @@ fn switch(drawer: &Drawer, drawn: &mut Drawn, style: &Style, (lng, lat): (f64, f
             *drawn = next;
             *error = None;
         }
-        Err(e) => *error = Some(format!("{}: {e}", style.name)),
+        Err(e) => *error = Some(format!("{}: {e}", style.style.name)),
     }
 }
 
 /// The style drawn read again from its file (after an edit), the place and
 /// scale kept.
-fn reload(drawer: &Drawer, drawn: &mut Drawn, styles: &[Style], name: &str, first: &Path, (lng, lat): (f64, f64), error: &mut Option<String>) {
-    let path = styles.iter().find(|s| s.name == name).map(|s| s.path.clone()).unwrap_or_else(|| first.to_path_buf());
+fn reload(drawer: &Drawer, drawn: &mut Drawn, styles: &[Found], name: &str, first: &Path, (lng, lat): (f64, f64), error: &mut Option<String>) {
+    let path = styles.iter().find(|s| s.style.name == name).map(|s| s.path.clone()).unwrap_or_else(|| first.to_path_buf());
     let scale = drawn.grammar.output.scale.0;
     match Drawn::read(drawer, &path, &Place::at(lat, lng)) {
         Ok((mut next, _)) => {

@@ -23,12 +23,12 @@
 //! kind beside the one served; `/source?style` reads one and a POST there
 //! writes it and draws it again, for the editor page (`/edit?style`).
 
-use crate::chrome::{self, Host, Now, Ui};
+use drawland_grid::chrome::{self, sizes_for, text_runs, tinted, Host, Now, Ui};
 use crate::tty::open;
 use crate::{Drawer, Place, Profile};
 use drawland_core::grammar::Grammar;
 use drawland_core::paint::{Screen, ScreenKind};
-use drawland_grid::ui::{bitmap_font, Chrome, Palette, Pixels};
+
 use drawland_grid::{Picture, Recall, Scene, View};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -40,8 +40,6 @@ use std::time::{Duration, Instant};
 const PAGE: &str = include_str!("serve.html");
 const EDIT: &str = include_str!("edit.html");
 
-/// A scene is this many screens across and down, the view in its middle.
-const WIDE: f64 = 3.0;
 
 /// One style served: its profile and graph, and the scene frames are
 /// painted from.
@@ -88,14 +86,14 @@ pub fn run(drawer: &Drawer, path: &Path, place: &Place, port: u16) -> Result<(),
         inner: Mutex::new(Inner { profile, grammar: grammar.clone(), screen, scene: None, globe: None, recall: HashMap::new(), error: None, building: false, generation: 0 }),
         ready: Condvar::new(),
     }];
-    for s in chrome::styles(path, Some(kind)).into_iter().skip(1) {
+    for s in crate::styles::beside(path, Some(kind)).into_iter().skip(1) {
         let read = Profile::read(&s.path).and_then(|p| {
             let (g, sc, _) = open(drawer, &p, &Place::at(lat, lng), "serve")?;
             Ok((p, g, sc))
         });
         match read {
             Ok((profile, grammar, screen)) if screen.kind == kind => list.push(Style {
-                name: s.name,
+                name: s.style.name,
                 path: s.path,
                 inner: Mutex::new(Inner { profile, grammar, screen, scene: None, globe: None, recall: HashMap::new(), error: None, building: false, generation: 0 }),
                 ready: Condvar::new(),
@@ -145,7 +143,7 @@ pub fn run(drawer: &Drawer, path: &Path, place: &Place, port: u16) -> Result<(),
             let Some(ask) = pending[i].take() else { continue };
             let view = ask.view;
             let style = &styles[i];
-            let far = crate::globe::far_view(&view);
+            let far = drawland_grid::globe::far_view(&view);
             let (grammar, profile, generation) = {
                 let mut inner = style.inner.lock().unwrap();
                 let done = if far { inner.globe.as_ref().is_some_and(|(a, _)| *a == ask) } else { inner.scene.as_ref().is_some_and(|s| s.covers(&view)) };
@@ -204,19 +202,9 @@ fn name_of(path: &Path) -> String {
 }
 
 /// The scene for `view`: the graph run at its centre and scale on a screen
-/// [`WIDE`] times its size, its tiles at the view's zoom.
+/// [`drawland_grid::scene::WIDE`] times its size, its tiles at the view's zoom.
 pub(crate) fn build(drawer: &Drawer, profile: &Profile, grammar: &Grammar, view: &View) -> Result<Scene, String> {
-    let (lng, lat) = drawland_grid::scene::geographic(view.center);
-    let mut grammar = grammar.clone();
-    let mut screen = view.screen;
-    screen.width = ((screen.width as f64 * WIDE) as u32).min(8192);
-    screen.height = ((screen.height as f64 * WIDE) as u32).min(8192);
-    grammar.output.screen = Some(screen);
-    grammar.output.scale.0 = view.per_unit * 1000.0 * lat.to_radians().cos();
-    // Tiles as deep as the view's detail, not as deep as a cap allows: far
-    // out, a scene reads a few dozen shallow tiles, not a thousand deep ones.
-    grammar.output.tile_zoom = Some(view.tile_zoom());
-    grammar.output.fit_screen()?;
+    let (grammar, (lng, lat)) = drawland_grid::scene::grammar(grammar, view)?;
     drawer.scene_graph(&grammar, &Place::at(lat, lng), profile.dir(), &())
 }
 
@@ -224,16 +212,8 @@ pub(crate) fn build(drawer: &Drawer, profile: &Profile, grammar: &Grammar, view:
 /// view's own size, past the rim cleared. Each is a run of the graph, on
 /// tiles a few levels deep.
 pub(crate) fn globe(drawer: &Drawer, profile: &Profile, grammar: &Grammar, ask: &Ask, recall: &mut Recall) -> Result<Picture, String> {
-    let view = &ask.view;
-    let (lng, lat) = drawland_grid::scene::geographic(view.center);
-    let mut grammar = grammar.clone();
-    crate::globe::make(&mut grammar);
-    grammar.output.screen = Some(view.screen);
-    let scale = crate::globe::scale_of(view);
-    grammar.output.scale.0 = scale;
-    grammar.output.tile_zoom = Some(view.tile_zoom());
-    grammar.output.fit_screen()?;
-    Ok(drawer.paint_globe(&grammar, &Place::at(lat, lng), profile.dir(), &(), crate::globe::radius(scale), ask.names, recall)?.picture)
+    let (grammar, (lng, lat), radius) = drawland_grid::globe::grammar(grammar, &ask.view)?;
+    Ok(drawer.paint_globe(&grammar, &Place::at(lat, lng), profile.dir(), &(), radius, ask.names, recall)?.picture)
 }
 
 /// A request: its method, target (`/frame?…`) and body.
@@ -319,8 +299,8 @@ fn frame(styles: &Styles, want: &mpsc::Sender<(usize, Ask)>, q: &Query) -> Resul
     let mut s = inner.screen;
     s.width = (q.number("w")? as u32).clamp(1, 4096);
     s.height = (q.number("h")? as u32).clamp(1, 4096);
-    let view = View::at(q.number("lng")?, q.number("lat")?, crate::globe::clamp(q.number("scale")?, s.size()), s);
-    if crate::globe::far_view(&view) {
+    let view = View::at(q.number("lng")?, q.number("lat")?, drawland_grid::globe::clamp(q.number("scale")?, s.size()), s);
+    if drawland_grid::globe::far_view(&view) {
         let ask = Ask { view, names: names_shown(q) };
         return globe_frame(style, i, want, ask, q, inner);
     }
@@ -357,7 +337,7 @@ fn frame(styles: &Styles, want: &mpsc::Sender<(usize, Ask)>, q: &Query) -> Resul
     inner.recall.insert(who, recall);
     let body = match &picture {
         Picture::Bitmap(b) => b.pbm(),
-        Picture::Text(t) => text_runs(&tinted(t, q)).into_bytes(),
+        Picture::Text(t) => text_runs(&tinted(t, q.get("theme").as_deref())).into_bytes(),
     };
     let kind = if matches!(picture, Picture::Bitmap(_)) { "image/x-portable-bitmap" } else { "application/json" };
     let mut reply = Reply::ok(kind, body);
@@ -402,7 +382,7 @@ fn globe_frame(style: &Style, i: usize, want: &mpsc::Sender<(usize, Ask)>, ask: 
     drop(inner);
     let (body, kind) = match &*picture {
         Picture::Bitmap(b) => (b.pbm(), "image/x-portable-bitmap"),
-        Picture::Text(t) => (text_runs(&tinted(t, q)).into_bytes(), "application/json"),
+        Picture::Text(t) => (text_runs(&tinted(t, q.get("theme").as_deref())).into_bytes(), "application/json"),
     };
     let mut reply = Reply::ok(kind, body);
     reply.headers = format!("X-Scene: {}\r\nX-Shift: 0,0\r\nX-Globe: 1\r\n", if ready { "ready" } else { "building" });
@@ -442,99 +422,18 @@ fn chrome(styles: &Styles, q: &Query) -> Result<Reply, String> {
         loading: q.get("loading").as_deref() == Some("1"),
         error: error.as_deref(),
     };
-    let list: Vec<chrome::Style> = styles.iter().map(|s| chrome::Style { name: s.name.clone(), path: s.path.clone(), kind }).collect();
+    let list: Vec<chrome::Style> = styles
+        .iter()
+        .map(|s| chrome::Style { name: s.name.clone(), file: s.path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default(), kind })
+        .collect();
     let model = chrome::model(&ui, &list, &now, Host::Page);
-    let zones = |c: &Chrome| -> serde_json::Value { c.zones.iter().map(|z| serde_json::json!([z.x, z.y, z.w, z.h, z.action])).collect() };
-    let body = match kind {
-        ScreenKind::Text => {
-            let laid = Chrome::lay(&model, w, h);
-            let palette = Palette::named(&ui.theme);
-            let rows: Vec<serde_json::Value> = laid
-                .runs()
-                .into_iter()
-                .enumerate()
-                .map(|(y, runs)| {
-                    runs.into_iter()
-                        .map(|(text, role)| match role {
-                            None => serde_json::json!([text.chars().count()]),
-                            Some(r) => {
-                                let (fg, bg) = palette.at(r, y, laid.height);
-                                serde_json::json!([text, fg.hex(), bg.hex()])
-                            }
-                        })
-                        .collect()
-                })
-                .collect();
-            serde_json::json!({ "cols": w, "rows": h, "cell": [1, 1], "free": laid.free, "scroll": laid.scroll, "size": ui.size_in(false), "runs": rows, "zones": zones(&laid) })
-        }
-        ScreenKind::Bitmap => {
-            let font = bitmap_font(h);
-            let (cols, rows) = ((w / font.width).max(1), (h / font.height).max(1));
-            let laid = Chrome::lay(&model, cols, rows);
-            let pixels = Pixels::new(&laid, font);
-            // Two planes a bit a pixel, rows padded to a byte: where the
-            // interface covers the map, and its ink there.
-            let stride = w.div_ceil(8);
-            let (mut cover, mut ink) = (vec![0u8; stride * h], vec![0u8; stride * h]);
-            for y in 0..h {
-                for x in 0..w {
-                    if let Some(black) = pixels.at(x, y) {
-                        cover[y * stride + x / 8] |= 0x80 >> (x % 8);
-                        if black {
-                            ink[y * stride + x / 8] |= 0x80 >> (x % 8);
-                        }
-                    }
-                }
-            }
-            serde_json::json!({
-                "cols": cols, "rows": rows, "cell": [font.width, font.height], "w": w, "h": h,
-                // Pixels across left of the column.
-                "free": if laid.free < cols { laid.free * font.width } else { w },
-                "scroll": laid.scroll,
-                "size": ui.size_in(true),
-                "cover": base64(&cover), "ink": base64(&ink), "zones": zones(&laid),
-            })
-        }
-    };
+    let body = chrome::page(&ui, &model, kind, w, h);
     Ok(Reply::ok("application/json", body.to_string().into_bytes()))
 }
 
 /// Whether a page shows the map's names (`names=off` hides them).
 fn names_shown(q: &Query) -> bool {
     q.get("names").as_deref() != Some("off")
-}
-
-/// A window this many CSS px wide or more is a desktop's: its sizes leave
-/// room for the map beside the column. Narrower (a phone), the column is a
-/// sheet over the map, and a size need only leave the sheet room.
-const DESKTOP_PX: f64 = 760.0;
-/// Cells across a desktop needs: the column's widest and the map beside it.
-const DESKTOP_COLS: usize = 96;
-/// Cells across a phone's sheet needs.
-const PHONE_COLS: usize = 40;
-
-/// The sizes (`chrome::PIXEL_SIZES` or `TEXT_SIZES`) a window `vw` × `vh`
-/// CSS px at `dpr` device px to one allows: those whose screen is as many
-/// cells across as its interface needs. The smallest is always allowed.
-fn sizes_for(kind: ScreenKind, vw: f64, vh: f64, dpr: f64) -> Vec<u32> {
-    let need = if vw >= DESKTOP_PX { DESKTOP_COLS } else { PHONE_COLS };
-    let cols = |s: u32| -> usize {
-        match kind {
-            // The interface's font follows the screen's height.
-            ScreenKind::Bitmap => {
-                let (w, h) = ((vw * dpr / s as f64) as usize, (vh * dpr / s as f64) as usize);
-                w / bitmap_font(h.max(1)).width
-            }
-            // A monospace character is about six tenths of its font size across.
-            ScreenKind::Text => (vw / (0.6 * s as f64)) as usize,
-        }
-    };
-    let all = if kind == ScreenKind::Bitmap { chrome::PIXEL_SIZES } else { chrome::TEXT_SIZES };
-    let mut out: Vec<u32> = all.iter().copied().filter(|&s| cols(s) >= need).collect();
-    if out.is_empty() {
-        out.push(all[0]);
-    }
-    out
 }
 
 /// A style's script, for the editor.
@@ -576,54 +475,6 @@ fn reload(styles: &Styles, q: &Query) -> Result<Reply, String> {
     inner.building = false;
     inner.generation += 1;
     Ok(Reply::ok("text/plain; charset=utf-8", b"ok".to_vec()))
-}
-
-/// Text cells in the page's theme (`theme`), unless it leaves the map its
-/// own colours.
-fn tinted(t: &drawland_grid::Text, q: &Query) -> drawland_grid::Text {
-    let mut t = t.clone();
-    if let Some(theme) = q.get("theme").filter(|n| Palette::recolours(n)) {
-        t.tint(&Palette::named(&theme));
-    }
-    t
-}
-
-/// Text cells as JSON: each row a list of `[text, fg, bg]` runs of one colour.
-fn text_runs(t: &drawland_grid::Text) -> String {
-    let colour = |c: Option<drawland_core::paint::Rgb>| c.map(|c| serde_json::Value::String(c.hex())).unwrap_or(serde_json::Value::Null);
-    let rows: Vec<serde_json::Value> = (0..t.height)
-        .map(|y| {
-            let mut runs = Vec::new();
-            let mut x = 0;
-            while x < t.width {
-                let c = *t.cell(x, y);
-                let mut run = String::new();
-                while x < t.width && t.cell(x, y).fg == c.fg && t.cell(x, y).bg == c.bg {
-                    run.push(t.cell(x, y).char());
-                    x += 1;
-                }
-                runs.push(serde_json::json!([run, colour(c.fg), colour(c.bg)]));
-            }
-            serde_json::Value::Array(runs)
-        })
-        .collect();
-    serde_json::Value::Array(rows).to_string()
-}
-
-fn base64(bytes: &[u8]) -> String {
-    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for c in bytes.chunks(3) {
-        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
-        for k in 0..4 {
-            if k <= c.len() {
-                out.push(A[(n >> (18 - 6 * k) & 63) as usize] as char);
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
 }
 
 /// The next request, its headers read past; `None` when the connection
@@ -695,30 +546,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_window_offers_the_sizes_that_leave_the_interface_room() {
-        // A laptop's window: a pixel up to ×4 leaves the map room beside the
-        // column, ×6 and ×8 would not; a font up to 20 px.
-        let px = sizes_for(ScreenKind::Bitmap, 1235.0, 740.0, 2.0);
-        assert_eq!(px.iter().max(), Some(&4), "{px:?}");
-        let text = sizes_for(ScreenKind::Text, 1235.0, 740.0, 2.0);
-        assert_eq!(text.iter().max(), Some(&20), "{text:?}");
-        // A phone: the column is a sheet, which needs less across.
-        let phone = sizes_for(ScreenKind::Text, 390.0, 844.0, 3.0);
-        assert_eq!(phone.iter().max(), Some(&16), "{phone:?}");
-        // However small the window, the smallest size is there.
-        assert_eq!(sizes_for(ScreenKind::Bitmap, 100.0, 100.0, 1.0), vec![1]);
-        // The page at a size too big for its window is at the largest under it.
-        let mut ui = Ui::new("terminal", ScreenKind::Text);
-        ui.size = Some(24);
-        ui.sizes = text;
-        assert_eq!(ui.size_in(false), 20);
-    }
-
-    #[test]
-    fn base64_and_percent_decoding() {
-        assert_eq!(base64(b"Man"), "TWFu");
-        assert_eq!(base64(b"Ma"), "TWE=");
-        assert_eq!(base64(b"M"), "TQ==");
+    fn percent_decoding() {
         assert_eq!(decode("a%20b+c%C3%A9%"), "a b cé%");
     }
 }

@@ -1,11 +1,11 @@
 //! The interface round a screen's map, the same in `drawland term` (a
-//! terminal) and `drawland serve` (a page): what its bar, menus, column and
-//! status line hold ([`model`]), laid out and drawn by
-//! [`drawland_grid::ui`]. The state it shows ([`Ui`]) is the host's.
+//! terminal), `drawland serve` and draw.land's `/pixel` and `/terminal`
+//! (pages): what its bar, menus, column and status line hold ([`model`]),
+//! laid out and drawn by [`crate::ui`], and what a page is sent of it
+//! ([`page`]). The state it shows ([`Ui`]) is the host's.
 
+use crate::ui::{bitmap_font, Button, Chrome, Line, Menu, Model, Palette, Pixels, OWN_COLOURS, THEMES};
 use drawland_core::paint::ScreenKind;
-use drawland_grid::ui::{Button, Line, Menu, Model, OWN_COLOURS, THEMES};
-use std::path::{Path, PathBuf};
 
 pub const REPO: &str = "https://github.com/piLeoni/drawland";
 pub const DOCS: &str = "https://draw.land/docs";
@@ -93,43 +93,18 @@ impl Ui {
     }
 }
 
-/// A screen style: a profile file with an `output.screen`.
+/// A screen style the interface offers: its name, the file it is read from
+/// (shown in the column), its screen.
 #[derive(Clone, Debug)]
 pub struct Style {
     pub name: String,
-    pub path: PathBuf,
+    pub file: String,
     pub kind: ScreenKind,
-}
-
-/// The screen styles beside `path` (its folder's `.js` and `.ts` files
-/// whose output is a screen), `path`'s own first; of `kind` when given.
-pub fn styles(path: &Path, kind: Option<ScreenKind>) -> Vec<Style> {
-    let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let mut found: Vec<Style> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e == "js" || e == "ts"))
-        .filter_map(|p| {
-            let text = std::fs::read_to_string(&p).ok()?;
-            let kind = screen_kind(&text)?;
-            Some(Style { name: p.file_stem()?.to_string_lossy().into_owned(), path: p, kind })
-        })
-        .filter(|s| kind.is_none_or(|k| k == s.kind))
-        .collect();
-    found.sort_by(|a, b| a.name.cmp(&b.name));
-    let own = path.file_stem().map(|s| s.to_string_lossy().into_owned());
-    if let Some(i) = found.iter().position(|s| Some(&s.name) == own.as_ref()) {
-        let s = found.remove(i);
-        found.insert(0, s);
-    }
-    found
 }
 
 /// The screen a script's text asks for, by a look at its `screen: { kind }`
 /// without running it.
-fn screen_kind(text: &str) -> Option<ScreenKind> {
+pub fn screen_kind(text: &str) -> Option<ScreenKind> {
     let at = text.find("screen:")?;
     let rest = &text[at..text.len().min(at + 200)];
     if rest.contains("\"text\"") || rest.contains("'text'") {
@@ -255,8 +230,8 @@ pub fn model(ui: &Ui, styles: &[Style], now: &Now, host: Host) -> Model {
             Line::Head("style".into()),
             Line::Text(ui.style.clone()),
         ];
-        if let Some(s) = styles.iter().find(|s| s.name == ui.style) {
-            lines.push(Line::Dim(s.path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default()));
+        if let Some(s) = styles.iter().find(|s| s.name == ui.style && !s.file.is_empty()) {
+            lines.push(Line::Dim(s.file.clone()));
         }
         lines.push(Line::Blank);
         lines.push(Line::Row(vec![Button::new("edit", "edit"), Button::new("reload", "reload")]));
@@ -304,9 +279,177 @@ pub fn model(ui: &Ui, styles: &[Style], now: &Now, host: Host) -> Model {
     }
 }
 
+/// A window this many CSS px wide or more is a desktop's: its sizes leave
+/// room for the map beside the column. Narrower (a phone), the column is a
+/// sheet over the map, and a size need only leave the sheet room.
+const DESKTOP_PX: f64 = 760.0;
+/// Cells across a desktop needs: the column's widest and the map beside it.
+const DESKTOP_COLS: usize = 96;
+/// Cells across a phone's sheet needs.
+const PHONE_COLS: usize = 40;
+
+/// The sizes ([`PIXEL_SIZES`] or [`TEXT_SIZES`]) a window `vw` × `vh` CSS
+/// px at `dpr` device px to one allows: those whose screen is as many cells
+/// across as its interface needs. The smallest is always allowed.
+pub fn sizes_for(kind: ScreenKind, vw: f64, vh: f64, dpr: f64) -> Vec<u32> {
+    let need = if vw >= DESKTOP_PX { DESKTOP_COLS } else { PHONE_COLS };
+    let cols = |s: u32| -> usize {
+        match kind {
+            // The interface's font follows the screen's height.
+            ScreenKind::Bitmap => {
+                let (w, h) = ((vw * dpr / s as f64) as usize, (vh * dpr / s as f64) as usize);
+                w / bitmap_font(h.max(1)).width
+            }
+            // A monospace character is about six tenths of its font size across.
+            ScreenKind::Text => (vw / (0.6 * s as f64)) as usize,
+        }
+    };
+    let all = if kind == ScreenKind::Bitmap { PIXEL_SIZES } else { TEXT_SIZES };
+    let mut out: Vec<u32> = all.iter().copied().filter(|&s| cols(s) >= need).collect();
+    if out.is_empty() {
+        out.push(all[0]);
+    }
+    out
+}
+
+/// The interface as a page is sent it, on a grid `w` × `h` units: on
+/// text, each row's runs `[text, fg, bg]` (or `[n]` cells of map); on a
+/// bitmap, two planes a bit a pixel in base64, where it covers the map and
+/// its ink there; with the zones a press acts on, the columns left to the
+/// map (`free`), the column's scroll and the size the page is at.
+pub fn page(ui: &Ui, model: &Model, kind: ScreenKind, w: usize, h: usize) -> serde_json::Value {
+    let zones = |c: &Chrome| -> serde_json::Value { c.zones.iter().map(|z| serde_json::json!([z.x, z.y, z.w, z.h, z.action])).collect() };
+    match kind {
+        ScreenKind::Text => {
+            let laid = Chrome::lay(model, w, h);
+            let palette = Palette::named(&ui.theme);
+            let rows: Vec<serde_json::Value> = laid
+                .runs()
+                .into_iter()
+                .enumerate()
+                .map(|(y, runs)| {
+                    runs.into_iter()
+                        .map(|(text, role)| match role {
+                            None => serde_json::json!([text.chars().count()]),
+                            Some(r) => {
+                                let (fg, bg) = palette.at(r, y, laid.height);
+                                serde_json::json!([text, fg.hex(), bg.hex()])
+                            }
+                        })
+                        .collect()
+                })
+                .collect();
+            serde_json::json!({ "cols": w, "rows": h, "cell": [1, 1], "free": laid.free, "scroll": laid.scroll, "size": ui.size_in(false), "runs": rows, "zones": zones(&laid) })
+        }
+        ScreenKind::Bitmap => {
+            let font = bitmap_font(h);
+            let (cols, rows) = ((w / font.width).max(1), (h / font.height).max(1));
+            let laid = Chrome::lay(model, cols, rows);
+            let pixels = Pixels::new(&laid, font);
+            // Two planes a bit a pixel, rows padded to a byte: where the
+            // interface covers the map, and its ink there.
+            let stride = w.div_ceil(8);
+            let (mut cover, mut ink) = (vec![0u8; stride * h], vec![0u8; stride * h]);
+            for y in 0..h {
+                for x in 0..w {
+                    if let Some(black) = pixels.at(x, y) {
+                        cover[y * stride + x / 8] |= 0x80 >> (x % 8);
+                        if black {
+                            ink[y * stride + x / 8] |= 0x80 >> (x % 8);
+                        }
+                    }
+                }
+            }
+            serde_json::json!({
+                "cols": cols, "rows": rows, "cell": [font.width, font.height], "w": w, "h": h,
+                // Pixels across left of the column.
+                "free": if laid.free < cols { laid.free * font.width } else { w },
+                "scroll": laid.scroll,
+                "size": ui.size_in(true),
+                "cover": base64(&cover), "ink": base64(&ink), "zones": zones(&laid),
+            })
+        }
+    }
+}
+
+/// Text cells as a page is sent them: each row a list of `[text, fg, bg]`
+/// runs of one colour.
+pub fn text_runs(t: &crate::Text) -> String {
+    let colour = |c: Option<drawland_core::paint::Rgb>| c.map(|c| serde_json::Value::String(c.hex())).unwrap_or(serde_json::Value::Null);
+    let rows: Vec<serde_json::Value> = (0..t.height)
+        .map(|y| {
+            let mut runs = Vec::new();
+            let mut x = 0;
+            while x < t.width {
+                let c = *t.cell(x, y);
+                let mut run = String::new();
+                while x < t.width && t.cell(x, y).fg == c.fg && t.cell(x, y).bg == c.bg {
+                    run.push(t.cell(x, y).char());
+                    x += 1;
+                }
+                runs.push(serde_json::json!([run, colour(c.fg), colour(c.bg)]));
+            }
+            serde_json::Value::Array(runs)
+        })
+        .collect();
+    serde_json::Value::Array(rows).to_string()
+}
+
+/// Text cells in the page's theme, unless it leaves the map its own colours.
+pub fn tinted(t: &crate::Text, theme: Option<&str>) -> crate::Text {
+    let mut t = t.clone();
+    if let Some(theme) = theme.filter(|n| Palette::recolours(n)) {
+        t.tint(&Palette::named(theme));
+    }
+    t
+}
+
+pub fn base64(bytes: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for c in bytes.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for k in 0..4 {
+            if k <= c.len() {
+                out.push(A[(n >> (18 - 6 * k) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_offers_the_sizes_that_leave_the_interface_room() {
+        // A laptop's window: a pixel up to ×4 leaves the map room beside the
+        // column, ×6 and ×8 would not; a font up to 20 px.
+        let px = sizes_for(ScreenKind::Bitmap, 1235.0, 740.0, 2.0);
+        assert_eq!(px.iter().max(), Some(&4), "{px:?}");
+        let text = sizes_for(ScreenKind::Text, 1235.0, 740.0, 2.0);
+        assert_eq!(text.iter().max(), Some(&20), "{text:?}");
+        // A phone: the column is a sheet, which needs less across.
+        let phone = sizes_for(ScreenKind::Text, 390.0, 844.0, 3.0);
+        assert_eq!(phone.iter().max(), Some(&16), "{phone:?}");
+        // However small the window, the smallest size is there.
+        assert_eq!(sizes_for(ScreenKind::Bitmap, 100.0, 100.0, 1.0), vec![1]);
+        // The page at a size too big for its window is at the largest under it.
+        let mut ui = Ui::new("terminal", ScreenKind::Text);
+        ui.size = Some(24);
+        ui.sizes = text;
+        assert_eq!(ui.size_in(false), 20);
+    }
+
+    #[test]
+    fn base64_encodes() {
+        assert_eq!(base64(b"Man"), "TWFu");
+        assert_eq!(base64(b"Ma"), "TWE=");
+        assert_eq!(base64(b"M"), "TQ==");
+    }
 
     #[test]
     fn actions_open_and_close_menus_and_choose() {
@@ -332,13 +475,4 @@ mod tests {
         assert_eq!(screen_kind("output({ width: 100 })"), None);
     }
 
-    #[test]
-    fn the_screen_styles_in_configs_are_found_own_first() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../configs");
-        let all = styles(&root.join("terminal.js"), None);
-        assert_eq!(all.first().map(|s| s.name.as_str()), Some("terminal"));
-        assert!(all.iter().any(|s| s.name == "1-bit"));
-        let bitmaps = styles(&root.join("1-bit.js"), Some(ScreenKind::Bitmap));
-        assert!(bitmaps.iter().all(|s| s.kind == ScreenKind::Bitmap) && !bitmaps.is_empty());
-    }
 }

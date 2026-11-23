@@ -459,6 +459,37 @@ fn moved(shape: &Shape, to: &impl Fn(Coord<f64>) -> Coord<f64>) -> Shape {
     }
 }
 
+/// How many times the view's size a scene is, across and down: room to
+/// move before the next is needed.
+pub const WIDE: f64 = 3.0;
+
+/// The graph for a scene round `view`: run at its centre and scale on a
+/// screen [`WIDE`] times its size, its tiles as deep as the view's detail
+/// (far out, a scene reads a few dozen shallow tiles, not a thousand deep
+/// ones); and the place `(lng, lat)` it is run at.
+pub fn grammar(grammar: &drawland_core::grammar::Grammar, view: &View) -> Result<(drawland_core::grammar::Grammar, (f64, f64)), String> {
+    let (lng, lat) = geographic(view.center);
+    let mut grammar = grammar.clone();
+    let mut screen = view.screen;
+    screen.width = ((screen.width as f64 * WIDE) as u32).min(8192);
+    screen.height = ((screen.height as f64 * WIDE) as u32).min(8192);
+    grammar.output.screen = Some(screen);
+    grammar.output.scale.0 = view.per_unit * 1000.0 * lat.to_radians().cos();
+    grammar.output.tile_zoom = Some(view.tile_zoom());
+    grammar.output.fit_screen()?;
+    if !grammar.output.warp.is_empty() {
+        return Err("a screen that moves is web Mercator, north up, with no warp".into());
+    }
+    Ok((grammar, (lng, lat)))
+}
+
+/// A scene from its graph's layers (`grammar_run::paint` of [`grammar`]'s
+/// graph, run at `output`).
+pub fn from_layers(output: &drawland_core::output::Output, screen: drawland_core::paint::Screen, layers: Vec<drawland_core::grammar_run::Layer>) -> Result<Scene, String> {
+    let view = View::of(output, screen).ok_or("a screen that moves is web Mercator, north up, with no warp")?;
+    Ok(Scene::new(view, layers))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

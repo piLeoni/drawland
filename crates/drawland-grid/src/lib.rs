@@ -24,6 +24,8 @@ pub mod scene;
 pub mod sky;
 mod stars;
 pub mod text;
+pub mod chrome;
+pub mod globe;
 pub mod ui;
 
 pub use bitmap::Bitmap;

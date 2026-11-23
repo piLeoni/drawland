@@ -16,13 +16,12 @@
 //! # Ok::<(), String>(())
 //! ```
 
-pub mod chrome;
 pub mod cli;
 mod fonts;
-pub mod globe;
 mod http;
 mod term;
 mod serve;
+mod styles;
 mod tty;
 
 pub use drawland_core;
@@ -434,54 +433,8 @@ impl Drawer {
     /// blink in and out.
     pub fn paint_globe(&self, grammar: &Grammar, place: &Place, dir: &Path, progress: &dyn Progress, radius: f64, names: bool, recall: &mut drawland_grid::Recall) -> Result<Painting, String> {
         let (output, screen, layers) = self.painted(grammar, place, dir, progress)?;
-        let layers = named(resolved(&output, layers), names);
-        let origin = drawland_grid::origin(&output, &screen);
-        let orbit = Orbit::new(output.center, radius, &screen);
-        use drawland_core::grammar_run::PaintShape;
-        use drawland_core::labels::{Named, Shape};
-        let now = clock();
-        let cell = screen.cell();
-        let key = |l: &drawland_core::grammar_run::Painted, n: &Named| (l.id.clone(), n.text.clone());
-        // Each name's place, on the Earth.
-        let mut pins = std::collections::HashMap::new();
-        for l in &layers {
-            if let PaintShape::Names(ns) = &l.shape {
-                for n in ns {
-                    if let Shape::Pin(c) = n.shape {
-                        if let Some(g) = orbit.ground((c.x / cell.0, c.y / cell.1)) {
-                            pins.insert(key(l, n), g);
-                        }
-                    }
-                }
-            }
-        }
-        // A name on show that this frame's data lacks (its tiles read
-        // otherwise) is put back from memory at its place, for a moment.
-        let mut layers = layers;
-        let mut kept = drawland_grid::place::Held::new();
-        for (k, pin) in recall.globe_keepable(now) {
-            if pins.contains_key(&k) {
-                continue;
-            }
-            let Some(g) = orbit.grid(pin) else { continue };
-            let Some(l) = layers.iter_mut().find(|l| l.id == k.0 && matches!(l.shape, PaintShape::Names(_))) else { continue };
-            if let PaintShape::Names(ns) = &mut l.shape {
-                ns.push(Named { text: k.1.clone(), rank: 1.0, extent: 1.0, shape: Shape::Pin(geo::Coord { x: g.0 * cell.0, y: g.1 * cell.1 }), feature: 0 });
-            }
-            pins.insert(k.clone(), pin);
-            kept.insert(k);
-        }
-        let hints = recall.globe_hints(|ll| orbit.grid(ll));
-        let held = recall.globe_held(now);
-        let (mut picture, placed) = drawland_grid::render_hinted(&screen, origin, &layers, &hints, &held);
-        recall.keep_on_globe(&placed, &layers, |g| orbit.ground(g), now, &kept, &pins);
-        // The names alone, placed where they are with the map: placing
-        // reads the names and nothing under them.
-        let names = names.then(|| {
-            let names: Vec<_> = layers.iter().filter(|l| matches!(l.shape, drawland_core::grammar_run::PaintShape::Names(_))).cloned().collect();
-            drawland_grid::render_hinted(&screen, origin, &names, &hints, &held).0
-        });
-        picture.globe(radius, names.as_ref(), &drawland_grid::Sky { lng: output.center.0, lat: output.center.1, unix: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64()) });
+        let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
+        let picture = drawland_grid::globe::paint(&output, &screen, layers, radius, names, recall, clock(), unix);
         Ok(Painting { title: grammar.title.clone(), picture })
     }
 
@@ -490,11 +443,7 @@ impl Drawer {
     /// time. Web Mercator, north up, unbent only.
     pub fn scene_graph(&self, grammar: &Grammar, place: &Place, dir: &Path, progress: &dyn Progress) -> Result<drawland_grid::Scene, String> {
         let (output, screen, layers) = self.painted(grammar, place, dir, progress)?;
-        let view = drawland_grid::View::of(&output, screen).ok_or("a screen that moves is web Mercator, north up, with no warp")?;
-        if !grammar.output.warp.is_empty() {
-            return Err("a screen that moves is web Mercator, north up, with no warp".into());
-        }
-        Ok(drawland_grid::Scene::new(view, layers))
+        drawland_grid::scene::from_layers(&output, screen, layers)
     }
 
     /// The graph evaluated for its screen: each `paint` entry's geometry,
@@ -756,74 +705,6 @@ fn short(src: &str) -> String {
 /// its centre).
 fn resolved(output: &Output, layers: Vec<drawland_core::grammar_run::Layer>) -> Vec<drawland_core::grammar_run::Painted> {
     drawland_grid::resolved(output, layers)
-}
-
-/// A globe on a screen: the orthographic projection round `center`, the
-/// Earth `radius` units round the screen's middle, as a globe is painted;
-/// between the Earth (`(lng, lat)`) and the screen's grid (pixels, or
-/// characters).
-struct Orbit {
-    lng0: f64,
-    lat0: f64,
-    radius: f64,
-    middle: (f64, f64),
-    cell: (f64, f64),
-}
-
-impl Orbit {
-    fn new(center: (f64, f64), radius: f64, screen: &drawland_core::paint::Screen) -> Orbit {
-        let (w, h) = screen.size();
-        Orbit { lng0: center.0.to_radians(), lat0: center.1.to_radians(), radius, middle: (w / 2.0, h / 2.0), cell: screen.cell() }
-    }
-
-    /// Where `(lng, lat)` shows, in grid units; `None` round the back.
-    fn grid(&self, (lng, lat): (f64, f64)) -> Option<(f64, f64)> {
-        let (l, p) = ((lng.to_radians() - self.lng0), lat.to_radians());
-        let facing = self.lat0.sin() * p.sin() + self.lat0.cos() * p.cos() * l.cos();
-        if facing <= 0.05 {
-            return None;
-        }
-        let x = self.radius * p.cos() * l.sin();
-        let y = self.radius * (self.lat0.cos() * p.sin() - self.lat0.sin() * p.cos() * l.cos());
-        Some(((self.middle.0 + x) / self.cell.0, (self.middle.1 - y) / self.cell.1))
-    }
-
-    /// The ground under grid units `g`; `None` off the Earth.
-    fn ground(&self, g: (f64, f64)) -> Option<(f64, f64)> {
-        let (x, y) = (g.0 * self.cell.0 - self.middle.0, self.middle.1 - g.1 * self.cell.1);
-        let rho = x.hypot(y);
-        if rho >= self.radius {
-            return None;
-        }
-        if rho < 1e-9 {
-            return Some((self.lng0.to_degrees(), self.lat0.to_degrees()));
-        }
-        let c = (rho / self.radius).asin();
-        let lat = (c.cos() * self.lat0.sin() + y * c.sin() * self.lat0.cos() / rho).asin();
-        let lng = self.lng0 + (x * c.sin()).atan2(rho * self.lat0.cos() * c.cos() - y * self.lat0.sin() * c.sin());
-        Some((lng.to_degrees(), lat.to_degrees()))
-    }
-}
-
-#[cfg(test)]
-mod orbit_tests {
-    use super::*;
-
-    #[test]
-    fn a_place_goes_to_the_screen_and_back() {
-        let screen = drawland_core::paint::Screen { kind: drawland_core::paint::ScreenKind::Text, width: 120, height: 40, invert: false };
-        let o = Orbit::new((12.0, 45.0), 30.0, &screen);
-        // The centre is the middle of the screen; a cell is one unit across, two down.
-        assert_eq!(o.grid((12.0, 45.0)), Some((60.0, 20.0)));
-        for p in [(20.0, 50.0), (-5.0, 30.0), (40.0, 70.0)] {
-            let g = o.grid(p).unwrap();
-            let back = o.ground(g).unwrap();
-            assert!((back.0 - p.0).abs() < 1e-6 && (back.1 - p.1).abs() < 1e-6, "{p:?} → {g:?} → {back:?}");
-        }
-        // East is right, north is up; round the back is nowhere.
-        assert!(o.grid((15.0, 45.0)).unwrap().0 > 60.0 && o.grid((12.0, 50.0)).unwrap().1 < 20.0);
-        assert_eq!(o.grid((-168.0, -45.0)), None);
-    }
 }
 
 /// The layers with their names, or (`names` off) without.
