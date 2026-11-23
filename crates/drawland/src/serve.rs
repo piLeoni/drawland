@@ -71,11 +71,11 @@ struct Inner {
 
 type Styles = Arc<Vec<Style>>;
 
-/// A view asked for, and (on a globe) whether its names run past the rim.
+/// A view asked for, and whether its names are shown.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Ask {
     view: View,
-    names_past_rim: bool,
+    names: bool,
 }
 
 pub fn run(drawer: &Drawer, path: &Path, place: &Place, port: u16) -> Result<(), String> {
@@ -233,7 +233,7 @@ fn globe(drawer: &Drawer, profile: &Profile, grammar: &Grammar, ask: &Ask, recal
     grammar.output.scale.0 = scale;
     grammar.output.tile_zoom = Some(view.tile_zoom());
     grammar.output.fit_screen()?;
-    Ok(drawer.paint_globe(&grammar, &Place::at(lat, lng), profile.dir(), &(), crate::globe::radius(scale), ask.names_past_rim, recall)?.picture)
+    Ok(drawer.paint_globe(&grammar, &Place::at(lat, lng), profile.dir(), &(), crate::globe::radius(scale), ask.names, recall)?.picture)
 }
 
 /// A request: its method, target (`/frame?…`) and body.
@@ -321,11 +321,11 @@ fn frame(styles: &Styles, want: &mpsc::Sender<(usize, Ask)>, q: &Query) -> Resul
     s.height = (q.number("h")? as u32).clamp(1, 4096);
     let view = View::at(q.number("lng")?, q.number("lat")?, crate::globe::clamp(q.number("scale")?, s.size()), s);
     if crate::globe::far_view(&view) {
-        let ask = Ask { view, names_past_rim: q.get("rim").as_deref() == Some("over") };
+        let ask = Ask { view, names: names_shown(q) };
         return globe_frame(style, i, want, ask, inner);
     }
     if !inner.scene.as_ref().is_some_and(|sc| sc.covers(&view)) && !inner.building {
-        let _ = want.send((i, Ask { view, names_past_rim: false }));
+        let _ = want.send((i, Ask { view, names: true }));
         inner.building = true;
     }
     // The first scene is waited for; after that, the old one is painted.
@@ -348,7 +348,7 @@ fn frame(styles: &Styles, want: &mpsc::Sender<(usize, Ask)>, q: &Query) -> Resul
     // The time, for terra incognita's rings to run.
     static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
     let seconds = START.get_or_init(Instant::now).elapsed().as_secs_f64();
-    let (picture, (dx, dy)) = scene.render_recalling(&view, &mut recall, seconds);
+    let (picture, (dx, dy)) = scene.render_recalling(&view, &mut recall, seconds, names_shown(q));
     let mut inner = style.inner.lock().unwrap();
     // Pages come and go: a few dozen remembered.
     if inner.recall.len() >= 64 {
@@ -428,7 +428,7 @@ fn chrome(styles: &Styles, q: &Query) -> Result<Reply, String> {
     if let (Ok(vw), Ok(vh)) = (q.number("vw"), q.number("vh")) {
         ui.sizes = sizes_for(kind, vw, vh, q.number("dpr").unwrap_or(1.0).max(0.5));
     }
-    ui.names_past_rim = q.get("rim").as_deref() == Some("over");
+    ui.names = names_shown(q);
     ui.scroll = q.number("scroll").unwrap_or(0.0).max(0.0) as usize;
     let (w, h) = ((q.number("w")? as usize).clamp(1, 4096), (q.number("h")? as usize).clamp(1, 4096));
     let error = q.get("error").filter(|e| !e.is_empty());
@@ -497,6 +497,11 @@ fn chrome(styles: &Styles, q: &Query) -> Result<Reply, String> {
         }
     };
     Ok(Reply::ok("application/json", body.to_string().into_bytes()))
+}
+
+/// Whether a page shows the map's names (`names=off` hides them).
+fn names_shown(q: &Query) -> bool {
+    q.get("names").as_deref() != Some("off")
 }
 
 /// A window this many CSS px wide or more is a desktop's: its sizes leave

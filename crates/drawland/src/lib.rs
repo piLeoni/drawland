@@ -404,16 +404,16 @@ impl Drawer {
     /// A graph painted at `place` on its screen; files it names are read
     /// from `dir`.
     pub fn paint_graph(&self, grammar: &Grammar, place: &Place, dir: &Path, progress: &dyn Progress) -> Result<Painting, String> {
-        self.paint_recalling(grammar, place, dir, progress, &mut drawland_grid::Recall::default())
+        self.paint_recalling(grammar, place, dir, progress, &mut drawland_grid::Recall::default(), true)
     }
 
     /// [`Drawer::paint_graph`] for a screen that moves: each name first
     /// tried where it was on the ground last time (`recall`, kept by the
     /// caller from paint to paint), so names hold still as the map zooms.
     /// Off web Mercator, names are placed afresh.
-    pub fn paint_recalling(&self, grammar: &Grammar, place: &Place, dir: &Path, progress: &dyn Progress, recall: &mut drawland_grid::Recall) -> Result<Painting, String> {
+    pub fn paint_recalling(&self, grammar: &Grammar, place: &Place, dir: &Path, progress: &dyn Progress, recall: &mut drawland_grid::Recall, names: bool) -> Result<Painting, String> {
         let (output, screen, layers) = self.painted(grammar, place, dir, progress)?;
-        let layers = resolved(&output, layers);
+        let layers = named(resolved(&output, layers), names);
         let origin = drawland_grid::origin(&output, &screen);
         let picture = match drawland_grid::View::of(&output, screen) {
             Some(view) => recall.render(&view, &layers),
@@ -426,15 +426,15 @@ impl Drawer {
     }
 
     /// A globe (`globe::make`'s graph) painted at `place`, its rim
-    /// `radius` units round the screen's centre, cut there; with
-    /// `names_past_rim`, the names run on past it, not cut. Each name is
+    /// `radius` units round the screen's centre, cut there, its names (with
+    /// `names` on) running on past it. Each name is
     /// first tried where it was on the Earth the frame before (`recall`), so
     /// as the globe turns the names turn with it, and those shown keep their
     /// place over ones coming in: they neither hop from side to side nor
     /// blink in and out.
-    pub fn paint_globe(&self, grammar: &Grammar, place: &Place, dir: &Path, progress: &dyn Progress, radius: f64, names_past_rim: bool, recall: &mut drawland_grid::Recall) -> Result<Painting, String> {
+    pub fn paint_globe(&self, grammar: &Grammar, place: &Place, dir: &Path, progress: &dyn Progress, radius: f64, names: bool, recall: &mut drawland_grid::Recall) -> Result<Painting, String> {
         let (output, screen, layers) = self.painted(grammar, place, dir, progress)?;
-        let layers = resolved(&output, layers);
+        let layers = named(resolved(&output, layers), names);
         let origin = drawland_grid::origin(&output, &screen);
         let orbit = Orbit::new(output.center, radius, &screen);
         let hints = recall.globe_hints(|ll| orbit.grid(ll));
@@ -442,7 +442,7 @@ impl Drawer {
         recall.keep_on_globe(&placed, &layers, |g| orbit.ground(g));
         // The names alone, placed where they are with the map: placing
         // reads the names and nothing under them.
-        let names = names_past_rim.then(|| {
+        let names = names.then(|| {
             let names: Vec<_> = layers.iter().filter(|l| matches!(l.shape, drawland_core::grammar_run::PaintShape::Names(_))).cloned().collect();
             drawland_grid::render_hinted(&screen, origin, &names, &hints).0
         });
@@ -789,4 +789,12 @@ mod orbit_tests {
         assert!(o.grid((15.0, 45.0)).unwrap().0 > 60.0 && o.grid((12.0, 50.0)).unwrap().1 < 20.0);
         assert_eq!(o.grid((-168.0, -45.0)), None);
     }
+}
+
+/// The layers with their names, or (`names` off) without.
+fn named(mut layers: Vec<drawland_core::grammar_run::Painted>, names: bool) -> Vec<drawland_core::grammar_run::Painted> {
+    if !names {
+        layers.retain(|l| !matches!(l.shape, drawland_core::grammar_run::PaintShape::Names(_)));
+    }
+    layers
 }

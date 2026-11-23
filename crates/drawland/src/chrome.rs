@@ -26,8 +26,8 @@ pub struct Ui {
     /// The sizes the page's window allows (empty: all): those that leave
     /// room for the map and the column beside it.
     pub sizes: Vec<u32>,
-    /// On a globe, names run on past the rim instead of being cut by it.
-    pub names_past_rim: bool,
+    /// The map's names shown (on a globe they run on past its rim).
+    pub names: bool,
     /// The rows the column is scrolled by.
     pub scroll: usize,
 }
@@ -51,7 +51,7 @@ impl Ui {
             style: style.into(),
             size: None,
             sizes: Vec::new(),
-            names_past_rim: false,
+            names: true,
             scroll: 0,
         }
     }
@@ -68,7 +68,7 @@ impl Ui {
             "theme" => self.theme = arg.into(),
             "style" => self.style = arg.into(),
             "size" => self.size = arg.parse().ok(),
-            "rim" => self.names_past_rim = arg == "over",
+            "names" => self.names = arg != "off",
             // Relative, rows: held to what the column has when it is laid out.
             "scroll" => self.scroll = self.scroll.saturating_add_signed(arg.parse().unwrap_or(0)),
             "none" => {
@@ -87,7 +87,7 @@ impl Ui {
             't' => "open:theme".into(),
             'f' => "open:size".into(),
             'p' | '\\' => "column".into(),
-            'n' => format!("rim:{}", if self.names_past_rim { "cut" } else { "over" }),
+            'n' => format!("names:{}", if self.names { "off" } else { "on" }),
             _ => return None,
         })
     }
@@ -260,11 +260,11 @@ pub fn model(ui: &Ui, styles: &[Style], now: &Now, host: Host) -> Model {
         lines.push(Line::Blank);
         lines.push(Line::Row(vec![Button::new("edit", "edit"), Button::new("reload", "reload")]));
         lines.push(Line::Blank);
-        lines.push(Line::Head("names on the globe".into()));
+        lines.push(Line::Head("names".into()));
         lines.push(Line::Blank);
         lines.push(Line::Row(vec![
-            Button::new("cut at rim", "rim:cut").on(!ui.names_past_rim),
-            Button::new("past rim", "rim:over").on(ui.names_past_rim),
+            Button::new("on", "names:on").on(ui.names),
+            Button::new("off", "names:off").on(!ui.names),
         ]));
         lines.push(Line::Blank);
         if host == Host::Page {
@@ -275,7 +275,7 @@ pub fn model(ui: &Ui, styles: &[Style], now: &Now, host: Host) -> Model {
             lines.push(Line::Blank);
         }
         lines.push(Line::Head("keys".into()));
-        let mut table = vec![("arrows hjkl", "move"), ("+ −", "zoom"), ("s", "style"), ("t", "theme"), ("p", "this panel"), ("n", "names past the rim"), ("e", "edit the style")];
+        let mut table = vec![("arrows hjkl", "move"), ("+ −", "zoom"), ("s", "style"), ("t", "theme"), ("p", "this panel"), ("n", "names"), ("e", "edit the style")];
         if host == Host::Terminal {
             table.push(("q", "quit"));
         }

@@ -137,9 +137,9 @@ pub fn run(drawer: &Drawer, path: &Path, place: &Place) -> Result<(), String> {
             }
             let place = Place::at(lat, lng);
             let painted = if far {
-                drawer.paint_globe(&grammar, &place, drawn.profile.dir(), &(), crate::globe::radius(grammar.output.scale.0), ui.names_past_rim, &mut recall)
+                drawer.paint_globe(&grammar, &place, drawn.profile.dir(), &(), crate::globe::radius(grammar.output.scale.0), ui.names, &mut recall)
             } else {
-                drawer.paint_recalling(&grammar, &place, drawn.profile.dir(), &(), &mut recall)
+                drawer.paint_recalling(&grammar, &place, drawn.profile.dir(), &(), &mut recall, ui.names)
             };
             match painted {
                 Ok(p) => {
