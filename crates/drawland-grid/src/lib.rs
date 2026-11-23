@@ -222,6 +222,22 @@ pub fn origin(output: &Output, screen: &Screen) -> (i64, i64) {
     View::of(output, *screen).map(|v| v.origin()).unwrap_or((0, 0))
 }
 
+/// A screen painted from a graph's layers (`grammar_run::paint`) as they
+/// stand at `output`'s zoom (their looks resolved), with or without the
+/// names: the picture a still screen is, the same on every host.
+pub fn paint(output: &Output, screen: &Screen, layers: Vec<drawland_core::grammar_run::Layer>, names: bool) -> Picture {
+    let mut painted = resolved(output, layers);
+    if !names {
+        painted.retain(|l| !matches!(l.shape, drawland_core::grammar_run::PaintShape::Names(_)));
+    }
+    render(screen, origin(output, screen), &painted)
+}
+
+/// A graph's layers as they stand at `output`'s zoom and scale.
+pub fn resolved(output: &Output, layers: Vec<drawland_core::grammar_run::Layer>) -> Vec<Painted> {
+    drawland_core::grammar_run::resolve(layers, drawland_core::expr::Frame::new(output.scale / 1000.0, output.center.1))
+}
+
 /// The layers, bottom first, painted on `screen`; `origin` from [`origin`].
 pub fn render(screen: &Screen, origin: (i64, i64), layers: &[Painted]) -> Picture {
     render_hinted(screen, origin, layers, &place::Hints::new(), &place::Held::new()).0

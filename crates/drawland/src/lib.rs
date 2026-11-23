@@ -755,7 +755,7 @@ fn short(src: &str) -> String {
 /// The layers as `output` shows them: each look resolved at its zoom (at
 /// its centre).
 fn resolved(output: &Output, layers: Vec<drawland_core::grammar_run::Layer>) -> Vec<drawland_core::grammar_run::Painted> {
-    drawland_core::grammar_run::resolve(layers, drawland_core::expr::Frame::new(output.scale / 1000.0, output.center.1))
+    drawland_grid::resolved(output, layers)
 }
 
 /// A globe on a screen: the orthographic projection round `center`, the
