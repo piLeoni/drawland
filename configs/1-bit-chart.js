@@ -1,7 +1,7 @@
 // 1-bit chart: the map as a sea chart in black and white pixels (800 ×
-// 480). The sea solid black and the land white, the coast a white rule
+// 480). The sea in waves and the land white, the coast a rule
 // round it; buildings drawn as their outlines, so the town reads as a fine
-// grid; roads in black, names white on the water, black on the land.
+// grid; roads in black, names with a white halo.
 // `drawland serve configs/1-bit.js` offers it beside 1-bit.
 title("1-bit chart")
 
@@ -37,15 +37,16 @@ const rail = lines.of(features.tiles("rail"))
 // 3. PAINT, bottom first
 // ---------------------------------------------------------------------------
 
-paint({ id: "water", from: water, fill: { pattern: "solid" } })
-paint({ id: "canals", from: canals, line: { width: 2 } })
+paint({ id: "water", from: water, fill: { pattern: "waves" } })
+paint({ id: "shore", from: lines.rings(water) })
+paint({ id: "canals", from: canals, line: { width: 2 }, halo: 1 })
 paint({ id: "parks", from: parks, fill: { pattern: "sparse" } })
 paint({ id: "buildings", from: lines.rings(buildings) })
 paint({ id: "streets", from: minor, line: { dash: [1, 1] } })
 paint({ id: "rail", from: rail, line: { dash: [4, 2] }, halo: 1 })
 paint({ id: "roads", from: major, line: { width: 2 }, halo: 1 })
 
-paint({ id: "water_names", from: features.tiles("water_name:*"), text: { font: "spleen-6x12", ink: "white" } })
+paint({ id: "water_names", from: features.tiles("water_name:*"), text: { font: "spleen-6x12" }, halo: 1 })
 paint({
   id: "places",
   from: features.tiles("place:city,town,village,suburb,quarter,neighbourhood,island"),
