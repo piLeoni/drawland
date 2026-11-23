@@ -27,11 +27,7 @@ const NAMED = [...MAJOR, "tertiary"]
 // 2. FEATURES & GEOMETRY
 // ---------------------------------------------------------------------------
 
-// Closed (grown a pixel, shrunk back): the tiles' pieces of one sea meet
-// along their borders with hairline gaps, which the shore would draw as
-// straight lines across open water; closing joins them and leaves the
-// coasts where they are.
-const water = areas.grow(areas.grow(areas.polygons(features.tiles("water")), 1), -1)
+const water = areas.polygons(features.tiles("water"))
 const canals = lines.of(features.tiles("waterway:canal,river,stream"))
 // Parks on land only: a marine reserve (the Pelagos Sanctuary, a triangle
 // from Provence to Liguria to Corsica) is a park in the tiles, not on the sea.
