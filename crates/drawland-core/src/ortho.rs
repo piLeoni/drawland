@@ -152,6 +152,13 @@ impl Ortho {
                 c
             }
         };
+        // Where the ring meets the antimeridian: a stretch along it is split
+        // at every one of them, so a sea that goes down 180° in one place and
+        // up −180° in another, through other tiles' points, runs both ways
+        // through the same points, and the two ways cancel to the bit.
+        let mut seam: Vec<f64> = l.0.iter().map(|&c| snap(c)).filter(|c| c.x.abs() == 180.0).map(|c| c.y).collect();
+        seam.sort_by(f64::total_cmp);
+        seam.dedup();
         let mut out = Vec::with_capacity(l.0.len());
         for (i, &c) in l.0.iter().enumerate() {
             let c = snap(c);
@@ -168,6 +175,11 @@ impl Ortho {
                     let (from, to) = if a.x == c.x { (a.y, c.y) } else { (a.x, c.x) };
                     let (lo, hi) = (from.min(to), from.max(to));
                     let mut cuts: Vec<f64> = ((lo / STEP).floor() as i64 + 1..=(hi / STEP).ceil() as i64 - 1).map(|k| k as f64 * STEP).filter(|v| *v > lo && *v < hi).collect();
+                    if a.x == c.x && a.x.abs() == 180.0 {
+                        cuts.extend(seam.iter().copied().filter(|v| *v > lo && *v < hi));
+                        cuts.sort_by(f64::total_cmp);
+                        cuts.dedup();
+                    }
                     if to < from {
                         cuts.reverse();
                     }
@@ -378,11 +390,25 @@ impl Ortho {
         if outsides.is_empty() {
             return Vec::new();
         }
+        // An outside that passes along itself (the world's sea down 180°
+        // and, far round its ring, up −180°: one line once on the sphere) is
+        // no polygon; resolved, it is the ones it bounds, with any holes it
+        // closes off.
+        // Only a polygon that reaches the antimeridian can, and only when an
+        // outside of it is no polygon: the rest are taken as they are (a tile
+        // that ends on 180° keeps its points, which its neighbour shares).
+        let on_seam = p.exterior().0.iter().any(|c| c.x.abs() > 180.0 - SEAM)
+            && outsides.iter().any(|o| {
+                let flat = LineString::new(o.iter().chain(o.first()).map(|p| Coord { x: p.0, y: p.1 }).collect::<Vec<_>>());
+                !geo::Validation::is_valid(&Polygon::new(flat, vec![]))
+            });
+        let (outsides, mut made): (Vec<Vec<V3>>, Vec<Vec<Vec<V3>>>) =
+            if on_seam { resolved(outsides) } else { outsides.into_iter().map(|o| (o, Vec::new())).collect() }.into_iter().unzip();
         let holes: Vec<Vec<V3>> = p.interiors().iter().flat_map(|h| self.rings(&turned(h, false), false)).collect();
         // On the disc (x, y) a hole is in the outside that holds a point of it.
         let flat = |r: &[V3]| LineString::new(r.iter().map(|p| Coord { x: p.0, y: p.1 }).collect::<Vec<_>>());
         let shapes: Vec<Polygon<f64>> = outsides.iter().map(|o| Polygon::new(flat(o), vec![])).collect();
-        let mut given: Vec<Vec<Vec<V3>>> = vec![Vec::new(); outsides.len()];
+        let mut given: Vec<Vec<Vec<V3>>> = std::mem::take(&mut made);
         for h in holes {
             let mid = h.iter().fold((0.0, 0.0), |a, p| (a.0 + p.0, a.1 + p.1));
             let at = geo::Point::new(mid.0 / h.len() as f64, mid.1 / h.len() as f64);
@@ -395,6 +421,34 @@ impl Ortho {
             .map(|(o, hs)| Polygon::new(self.to_ring(o), hs.into_iter().map(|h| self.to_ring(h)).collect()))
             .collect()
     }
+}
+
+/// An area on the unit disc too thin to be anything but a sliver.
+const SLIVER: f64 = 1e-7;
+
+/// The outsides on the visible disc of a polygon that reaches the
+/// antimeridian, as the polygons they bound together (non-zero): each with
+/// the holes it closes off. The world's sea goes down 180° in one outside
+/// and up −180° in another (the horizon cuts its ring apart), one line on
+/// the sphere run both ways: taken together the two ways cancel and the sea
+/// on either side is one, with no line between them for a shore to draw.
+fn resolved(outsides: Vec<Vec<V3>>) -> Vec<(Vec<V3>, Vec<Vec<V3>>)> {
+    use i_overlay::core::fill_rule::FillRule;
+    use i_overlay::float::simplify::SimplifyShape;
+    let paths: Vec<Vec<[f64; 2]>> = outsides.iter().filter(|r| r.len() >= 3).map(|r| r.iter().map(|p| [p.0, p.1]).collect()).collect();
+    // Back on the near side of the sphere.
+    let lift = |r: &Vec<[f64; 2]>| -> Vec<V3> { r.iter().map(|&[x, y]| (x, y, (1.0 - x * x - y * y).max(0.0).sqrt())).collect() };
+    // Slivers the two ways along the line may leave between them go: a
+    // shore would draw each as a stitch.
+    let area = |r: &Vec<[f64; 2]>| (0..r.len()).map(|i| { let (a, b) = (r[i], r[(i + 1) % r.len()]); a[0] * b[1] - b[0] * a[1] }).sum::<f64>().abs() / 2.0;
+    paths
+        .simplify_shape(FillRule::NonZero)
+        .iter()
+        .filter_map(|shape| {
+            let (outer, holes) = shape.split_first()?;
+            (outer.len() >= 3 && area(outer) > SLIVER).then(|| (lift(outer), holes.iter().filter(|h| h.len() >= 3 && area(h) > SLIVER).map(lift).collect()))
+        })
+        .collect()
 }
 
 /// A ring with its ways out and back along itself taken out: a world's sea
@@ -718,4 +772,5 @@ mod tests {
         assert!(Polygon::new(LineString::from(projected), vec![]).unsigned_area() > 1e13);
     }
 }
+
 
