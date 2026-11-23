@@ -51,7 +51,7 @@ pub struct Cell {
 }
 
 impl Cell {
-    const BLANK: Cell = Cell { kind: Kind::Blank, fg: None, bg: None };
+    pub(crate) const BLANK: Cell = Cell { kind: Kind::Blank, fg: None, bg: None };
 
     /// A cell holding the character `c`.
     pub fn of(c: char, fg: Option<Rgb>, bg: Option<Rgb>) -> Cell {
@@ -167,6 +167,17 @@ impl Text {
     }
 
     /// The cell at `(x, y)` set.
+    /// The cells from `(x0, y0)` up to `(x1, y1)`, a screen of their own.
+    pub fn crop(&self, x0: usize, y0: usize, x1: usize, y1: usize) -> Text {
+        let (w, h) = (x1.saturating_sub(x0), y1.saturating_sub(y0));
+        let mut out = Text::new(w, h);
+        for y in 0..h {
+            let from = (y0 + y) * self.width + x0;
+            out.cells[y * w..(y + 1) * w].clone_from_slice(&self.cells[from..from + w]);
+        }
+        out
+    }
+
     pub fn put(&mut self, x: usize, y: usize, cell: Cell) {
         if x < self.width && y < self.height {
             self.cells[y * self.width + x] = cell;

@@ -1075,6 +1075,13 @@ fn a_screen_counts_in_px_or_ch_and_says_a_wrong_unit() {
     // On paper a screen's unit is said too.
     let e = err("output({ lat: 0, lng: 0, width: '100px', height: 100 })\n");
     assert!(e.message.contains("counts a screen's pixels"), "{}", e.message);
+    // A screen is padded and cut in its own units, as paper is in mm.
+    let g = evaluate("output({ lat: 0, lng: 0, padding: '8px', slices: { columns: 3, gutter: ['16px', 0] }, screen: { kind: 'bitmap', width: 1152, height: 480 } })\n").unwrap();
+    assert_eq!((g.output.padding.x, g.output.slices.columns, g.output.slices.gutter.x), (8.0, 3, 16.0));
+    let e = err("output({ lat: 0, lng: 0, slices: { columns: 2, overlap: '4px' }, screen: { kind: 'text', width: 80, height: 24 } })\n");
+    assert!(e.message.contains("slices.overlap: px is the other screen's unit"), "{}", e.message);
+    let e = err("output({ lat: 0, lng: 0, padding: '2mm', screen: { kind: 'text', width: 80, height: 24 } })\n");
+    assert!(e.message.contains("padding: mm measures paper"), "{}", e.message);
 }
 
 #[test]

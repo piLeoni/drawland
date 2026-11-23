@@ -578,8 +578,12 @@ interface OutputOptions {
    * +lon_0={lng}"` is a globe: the near side of the Earth, cut at its rim.
    */
   projection?: "webmercator" | "utm" | `+proj=${string}`
-  /** Blank margin inside the paper's edge (and round every sheet when cut): one length, or across and down. */
-  padding?: Length | [Length, Length]
+  /**
+   * Blank margin inside the paper's edge (and round every sheet when cut):
+   * one length, or across and down. On a screen, its pixels or characters
+   * (`"8px"`, `"2ch"`; a row is `2ch`).
+   */
+  padding?: Length | ScreenLength | [Length | ScreenLength, Length | ScreenLength]
   /**
    * The output cut into sheets. `padding` is the margin round the card's
    * outside edge only; `gutter` is the gap between two sheets' drawings, half
@@ -591,8 +595,19 @@ interface OutputOptions {
    * runs to every cut, so at twice the printer's unprintable edge or more,
    * that blank edge trimmed off one sheet and laid on the next, the drawing
    * runs on with no gap.
+   *
+   * A screen is cut the same way, into pieces written beside the whole
+   * (`map-r1c1.png`…), its lengths in pixels or characters: a map three
+   * strips of a thermal printer's 384-pixel roll wide is `screen: { kind:
+   * "bitmap", width: 1152, height: 800 }, slices: { columns: 3 }`. Each
+   * piece's edges fall on whole pixels or cells.
    */
-  slices?: { columns?: number; rows?: number; gutter?: Length | [Length, Length]; overlap?: Length | [Length, Length] }
+  slices?: {
+    columns?: number
+    rows?: number
+    gutter?: Length | ScreenLength | [Length | ScreenLength, Length | ScreenLength]
+    overlap?: Length | ScreenLength | [Length | ScreenLength, Length | ScreenLength]
+  }
   /**
    * Bend the ground before drawing, in order. `fisheye`, `twirl` and `wave`
    * keep the paper's edge; a `remap` may move it (the paper clips the rest).
@@ -610,8 +625,8 @@ interface OutputOptions {
    * pixels or characters are then the output's unit in place of the mm: every
    * length (a buffer, an offset, `page.width`) counts them, and `scale` is
    * the ground one spans (`"3m"`). A character is one unit across and two
-   * down, a row being as tall as two characters are wide. Leave out `width`,
-   * `height`, `padding` and `slices`. A screen is covered
+   * down, a row being as tall as two characters are wide. Leave out `width`
+   * and `height`; `padding` and `slices` count the screen's units. A screen is covered
    * by `paint` entries, not `draw` ones; the command line writes it as
    * `.png`/`.pbm` or `.txt`/`.ans`/`.html`.
    */

@@ -55,7 +55,7 @@ impl<'de> Deserialize<'de> for ProjectionMode {
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, remote = "Self")]
 pub struct OutputSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
@@ -96,20 +96,53 @@ pub struct OutputSpec {
     pub screen: Option<crate::paint::Screen>,
 }
 
+impl<'de> Deserialize<'de> for OutputSpec {
+    /// On a screen, `padding` and the `slices`' `gutter` and `overlap`
+    /// count its pixels or characters (`"4px"`, `"2ch"`, or a number), the
+    /// other screen's unit and paper's refused.
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<OutputSpec, D::Error> {
+        let mut v = Value::deserialize(d)?;
+        screen_lengths(&mut v).map_err(serde::de::Error::custom)?;
+        OutputSpec::deserialize(v).map_err(serde::de::Error::custom)
+    }
+}
+
+impl Serialize for OutputSpec {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        OutputSpec::serialize(self, s)
+    }
+}
+
+/// A screen output's margins made numbers of its unit.
+fn screen_lengths(v: &mut Value) -> Result<(), String> {
+    let own = match v.get("screen").and_then(|s| s.get("kind")).and_then(Value::as_str) {
+        Some("bitmap") => "px",
+        Some("text") => "ch",
+        _ => return Ok(()),
+    };
+    let medium = if own == "px" { "a bitmap counts pixels" } else { "a text screen counts characters" };
+    for path in [&["padding"][..], &["slices", "gutter"], &["slices", "overlap"]] {
+        let Some(at) = path.iter().try_fold(&mut *v, |v, k| v.get_mut(*k)) else { continue };
+        let mut units = Vec::new();
+        crate::units::screen_units(at, &mut units);
+        if let Some(u) = units.iter().find(|u| **u != own) {
+            let why = if matches!(*u, "px" | "ch") { format!("{u} is the other screen's unit") } else { format!("{u} measures paper") };
+            return Err(format!("{}: {why}; {medium}: write {own}, or a bare number", path.join(".")));
+        }
+    }
+    Ok(())
+}
+
 impl OutputSpec {
-    /// A screen's size in its units written into `width` and `height`, no
-    /// padding or slices: what every reader of the output sees. Paper is
-    /// left as it is.
+    /// A screen's size in its units written into `width` and `height`:
+    /// what every reader of the output sees. Its padding and slices stay, in
+    /// its units. Paper is left as it is.
     pub fn fit_screen(&mut self) -> Result<(), String> {
         let Some(screen) = self.screen else { return Ok(()) };
         screen.validate()?;
         let (w, h) = screen.size();
         self.width = Mm(w);
         self.height = Mm(h);
-        self.padding = MmXY::default();
-        if self.slices != crate::sheets::Slices::default() {
-            return Err("output.screen: a screen is not cut into slices".into());
-        }
         Ok(())
     }
 }

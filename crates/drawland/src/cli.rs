@@ -244,8 +244,10 @@ where
                     };
                     PathBuf::from(format!("map.{}", drawland_grid::Format::default_for(kind).extension()))
                 });
-                painting.save(&out)?;
-                term.event(Event::Log { level: Level::Info, text: &format!("saved {}", out.display()) });
+                let written = painting.save(&out)?;
+                let extra = written.len().saturating_sub(1);
+                let note = if extra == 0 { out.display().to_string() } else { format!("{} + {extra} pieces", out.display()) };
+                term.event(Event::Log { level: Level::Info, text: &format!("saved {note}") });
                 Ok(out)
             }
         });

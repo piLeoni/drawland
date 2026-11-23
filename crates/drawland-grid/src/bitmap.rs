@@ -67,7 +67,26 @@ impl Bitmap {
         }
     }
 
+    /// The pixels from `(x0, y0)` up to `(x1, y1)`, a bitmap of their own.
+    pub fn crop(&self, x0: usize, y0: usize, x1: usize, y1: usize) -> Bitmap {
+        let (w, h) = (x1.saturating_sub(x0), y1.saturating_sub(y0));
+        let mut out = Bitmap::with_palette(w, h, self.palette, self.invert);
+        for y in 0..h {
+            let from = (y0 + y) * self.width + x0;
+            out.pixels[y * w..(y + 1) * w].copy_from_slice(&self.pixels[from..from + w]);
+        }
+        out
+    }
+
+    /// The pixel at `(x, y)` left paper: white on 1 bit, the palette's first colour.
+    pub fn clear(&mut self, x: usize, y: usize) {
+        if x < self.width && y < self.height {
+            self.pixels[y * self.width + x] = 0;
+        }
+    }
+
     /// The pixel at `(x, y)` laid in `ink`.
+    #[cfg(test)]
     pub(crate) fn paint_ink(&mut self, x: usize, y: usize, ink: Ink) {
         if x < self.width && y < self.height {
             self.set(x, y, ink);

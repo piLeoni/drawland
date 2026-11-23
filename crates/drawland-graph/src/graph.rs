@@ -252,7 +252,7 @@ impl Graph {
         self.top().frame = None;
         if let Some(obj) = spec.as_object() {
             if obj.contains_key("screen") {
-                if let Some(k) = ["width", "height", "padding", "slices"].into_iter().find(|k| obj.contains_key(*k)) {
+                if let Some(k) = ["width", "height"].into_iter().find(|k| obj.contains_key(*k)) {
                     return Err(self.error(format!("output: a screen sets its own size; leave out {k}")));
                 }
             }

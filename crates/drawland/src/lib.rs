@@ -184,17 +184,27 @@ pub enum Made {
 pub struct Painting {
     pub title: Option<String>,
     pub picture: drawland_grid::Picture,
+    /// `(name, picture)` per piece when the screen is cut (`output.slices`).
+    pub pieces: Vec<(String, drawland_grid::Picture)>,
 }
 
 impl Painting {
     /// Write it to `out`, as its extension says (`png`, `pbm`, `txt`, `ans`,
-    /// `html`).
-    pub fn save(&self, out: &Path) -> Result<(), String> {
+    /// `html`, `svg`), and each piece beside it as `<stem>-r1c1.<ext>`. The
+    /// paths written.
+    pub fn save(&self, out: &Path) -> Result<Vec<PathBuf>, String> {
         let ext = out.extension().and_then(|e| e.to_str()).unwrap_or("");
         let format = drawland_grid::Format::from_extension(ext)
             .ok_or_else(|| format!("{}: a screen is written as .png, .pbm, .txt, .ans, .html, or .svg for the pen", out.display()))?;
-        let bytes = self.picture.encode(format, self.title.as_deref().unwrap_or("draw.land"))?;
-        std::fs::write(out, bytes).map_err(|e| format!("{}: {e}", out.display()))
+        let stem = out.file_stem().and_then(|s| s.to_str()).unwrap_or("map");
+        let title = self.title.as_deref().unwrap_or("draw.land");
+        let mut written = Vec::new();
+        for (name, picture) in std::iter::once(("", &self.picture)).chain(self.pieces.iter().map(|(n, p)| (n.as_str(), p))) {
+            let path = if name.is_empty() { out.to_path_buf() } else { out.with_file_name(format!("{stem}-{name}.{ext}")) };
+            std::fs::write(&path, picture.encode(format, title)?).map_err(|e| format!("{}: {e}", path.display()))?;
+            written.push(path);
+        }
+        Ok(written)
     }
 }
 
@@ -414,14 +424,16 @@ impl Drawer {
         let (output, screen, layers) = self.painted(grammar, place, dir, progress)?;
         let layers = named(resolved(&output, layers), names);
         let origin = drawland_grid::origin(&output, &screen);
-        let picture = match drawland_grid::View::of(&output, screen) {
+        let mut picture = match drawland_grid::View::of(&output, screen) {
             Some(view) => recall.render(&view, &layers, clock()),
             None => {
                 *recall = drawland_grid::Recall::default();
                 drawland_grid::render(&screen, origin, &layers)
             }
         };
-        Ok(Painting { title: grammar.title.clone(), picture })
+        let spec = &grammar.output;
+        let pieces = drawland_grid::pieces::cut(&mut picture, &screen, spec.padding, &spec.slices);
+        Ok(Painting { title: grammar.title.clone(), picture, pieces })
     }
 
     /// A globe (`globe::make`'s graph) painted at `place`, its rim
@@ -435,7 +447,7 @@ impl Drawer {
         let (output, screen, layers) = self.painted(grammar, place, dir, progress)?;
         let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
         let picture = drawland_grid::globe::paint(&output, &screen, layers, radius, names, recall, clock(), unix);
-        Ok(Painting { title: grammar.title.clone(), picture })
+        Ok(Painting { title: grammar.title.clone(), picture, pieces: Vec::new() })
     }
 
     /// A graph's layers at `place` as a [`drawland_grid::Scene`]: its

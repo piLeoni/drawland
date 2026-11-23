@@ -26,6 +26,7 @@ mod stars;
 pub mod text;
 pub mod chrome;
 pub mod globe;
+pub mod pieces;
 pub mod plot;
 pub mod ui;
 
