@@ -156,6 +156,10 @@ pub struct Chrome {
     pub cards: Vec<Card>,
     /// Rows the bar takes; what is under it starts here.
     pub top: usize,
+    /// The boxes drawn (menus, the tools, the column's tab), in cells: on a
+    /// bitmap their frame is a pixel at their outer edge, the map right up
+    /// to it, not a line down the middle of the edge's cells.
+    pub boxes: Vec<(usize, usize, usize, usize)>,
 }
 
 /// A card on the column's ground, in cells; cut by the view's edge at its
@@ -187,7 +191,7 @@ impl Chrome {
     /// `model` laid out on `width` × `height` cells.
     pub fn lay(model: &Model, width: usize, height: usize) -> Chrome {
         let top = model.bar_rows.clamp(1, 2).min(height.saturating_sub(2).max(1));
-        let mut c = Chrome { width, height, cells: vec![None; width * height], zones: Vec::new(), free: width, scroll: 0, cards: Vec::new(), top };
+        let mut c = Chrome { width, height, cells: vec![None; width * height], zones: Vec::new(), free: width, scroll: 0, cards: Vec::new(), top, boxes: Vec::new() };
         if width == 0 || height == 0 {
             return c;
         }
@@ -370,6 +374,7 @@ impl Chrome {
 
     /// A box: its border, its inside cleared.
     fn border(&mut self, x: usize, y: usize, w: usize, h: usize) {
+        self.boxes.push((x, y, w, h));
         self.fill(x, y, w, h, Role::Panel);
         for xx in x + 1..x + w - 1 {
             self.put(xx, y, '─', Role::Rule);
@@ -482,21 +487,21 @@ impl Chrome {
     /// A tab on an edge, halfway down under the bar, that slides the column
     /// in or out: `>` on the column's edge, `<` on the screen's.
     fn tab(&mut self, right: usize, label: &str) {
-        if right < 2 || self.height < self.top + 6 {
+        if right < 3 || self.height < self.top + 6 {
             return;
         }
-        // A solid block two cells across and three down, the arrow cut out
-        // of its middle: it stands out of any map, with no paper round it.
-        let (x, y) = (right - 2, self.top + (self.height - 1 - self.top) / 2);
-        self.fill(x, y - 1, 2, 3, Role::On);
-        self.put(x, y, label.chars().next().unwrap_or('>'), Role::On);
-        self.zone(x, y - 1, 2, 3, "column");
+        // A box three cells square, white, framed in black, the arrow in
+        // its middle.
+        let (x, y) = (right - 3, self.top + (self.height - 1 - self.top) / 2);
+        self.border(x, y - 1, 3, 3);
+        self.put(x + 1, y, label.chars().next().unwrap_or('>'), Role::Panel);
+        self.zone(x, y - 1, 3, 3, "column");
     }
 
     /// The column's sections as cards, laid out on a sheet as tall as they
     /// need, `x0` the column's left.
     fn sheet(lines: &[Line], width: usize, x0: usize) -> Chrome {
-        let mut s = Chrome { width, height: 2000, cells: vec![None; width * 2000], zones: Vec::new(), free: width, scroll: 0, cards: Vec::new(), top: 0 };
+        let mut s = Chrome { width, height: 2000, cells: vec![None; width * 2000], zones: Vec::new(), free: width, scroll: 0, cards: Vec::new(), top: 0, boxes: Vec::new() };
         // A card a cell in from the column's sides, its text two cells further.
         let (card_x, card_w) = (x0 + 2, width.saturating_sub(x0 + 4));
         let (left, end) = (card_x + 2, card_x + card_w - 2);
@@ -729,6 +734,9 @@ impl<'a> Pixels<'a> {
         if let Some(black) = self.card_edge(px, py) {
             return Some(black);
         }
+        if let Some(black) = self.box_edge(px, py, ch) {
+            return Some(black);
+        }
         // The column's edge: a pixel's line at the cell's left, its ground
         // pattern the rest of the cell.
         if ch == '│' && role == Role::Rule && cx == c.free && c.free < c.width && cy >= c.top {
@@ -774,6 +782,24 @@ impl<'a> Pixels<'a> {
             }
         }
         None
+    }
+
+    /// A box's frame, a pixel at its outer edge (`Some(true)`), and the
+    /// paper where its edge cells' line glyphs would be (`Some(false)`);
+    /// `None` elsewhere. The topmost box (the last drawn) is read.
+    fn box_edge(&self, px: usize, py: usize, ch: char) -> Option<bool> {
+        let (fw, fh) = (self.font.width, self.font.height);
+        let &(bx, by, bw, bh) = self.chrome.boxes.iter().rev().find(|&&(bx, by, bw, bh)| {
+            (bx * fw..(bx + bw) * fw).contains(&px) && (by * fh..(by + bh) * fh).contains(&py)
+        })?;
+        let (x0, y0, x1, y1) = (bx * fw, by * fh, (bx + bw) * fw, (by + bh) * fh);
+        if px == x0 || px + 1 == x1 || py == y0 || py + 1 == y1 {
+            return Some(true);
+        }
+        // An edge cell's own line glyph is the frame's, now drawn above.
+        let (cx, cy) = (px / fw, py / fh);
+        let edge_cell = cx == bx || cx + 1 == bx + bw || cy == by || cy + 1 == by + bh;
+        (edge_cell && matches!(ch, '─' | '│' | '┌' | '┐' | '└' | '┘')).then_some(false)
     }
 
     /// Whether `(x, y)` in cell `(cx, cy)` is on its control's frame.
@@ -923,8 +949,8 @@ mod tests {
         assert_eq!(c.cell(x0, 5), Some(('│', Role::Rule)), "the column's edge");
         // Its tab, on its edge halfway down, slides it out.
         let mid = 1 + (30 - 1 - 1) / 2;
-        assert_eq!(c.cell(x0 - 2, mid), Some(('>', Role::On)), "a solid tab, its arrow cut out");
-        assert_eq!(c.cell(x0 - 1, mid - 1), Some((' ', Role::On)));
+        assert_eq!(c.cell(x0 - 2, mid), Some(('>', Role::Panel)), "a white tab");
+        assert_eq!(c.cell(x0 - 3, mid - 1), Some(('┌', Role::Rule)), "framed");
         assert_eq!(c.hit(x0 - 1, mid + 1), Some("column"));
         assert_eq!(c.cards.len(), 1, "the section a card");
         assert!(row(&c, 1).contains("settings") && row(&c, 1).contains(" × "), "{}", row(&c, 1));
@@ -1012,10 +1038,30 @@ mod tests {
     }
 
     #[test]
+    fn on_pixels_a_box_is_framed_at_its_outer_edge_with_no_paper_outside() {
+        // The tools' box, top right: its frame is the outermost pixel of its
+        // cells, and the pixel just outside is the map's (None), not paper.
+        let c = Chrome::lay(&model(), 80, 24);
+        let &(bx, by, bw, bh) = c.boxes.first().expect("the tools' box");
+        let font = crate::font::font("spleen-6x12").unwrap();
+        let p = Pixels::new(&c, font);
+        let (x0, y0, x1) = (bx * 6, by * 12, (bx + bw) * 6);
+        let mid = (by * 12 + (by + bh) * 12) / 2;
+        assert_eq!(p.at(x0, mid), Some(true), "the frame, the box's first pixel");
+        assert_eq!(p.at(x0 - 1, mid), None, "the map right beside it");
+        assert_eq!(p.at(x0 + 2, mid), Some(false), "paper inside, where the old line was");
+        assert_eq!(p.at((x0 + x1) / 2, y0), Some(true), "the top edge");
+        assert_eq!(p.at((x0 + x1) / 2, y0 + 5), Some(false), "no line down the middle of the top row");
+        // The rule between + and −, inside the box, stays.
+        let sep = (bx..bx + bw).find(|&x| c.cell(x, by + 1) == Some(('│', Role::Rule))).expect("a separator");
+        assert!((0..12).any(|y| (0..6).any(|x| p.at(sep * 6 + x, (by + 1) * 12 + y) == Some(true))), "the separator drawn");
+    }
+
+    #[test]
     fn a_closed_column_has_its_tab_on_the_screen_edge() {
         let c = Chrome::lay(&model(), 80, 24);
         let mid = 1 + (24 - 1 - 1) / 2;
-        assert_eq!(c.cell(78, mid), Some(('<', Role::On)));
+        assert_eq!(c.cell(78, mid), Some(('<', Role::Panel)));
         assert_eq!(c.hit(79, mid - 1), Some("column"));
     }
 }
