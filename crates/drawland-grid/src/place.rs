@@ -101,28 +101,45 @@ impl Box {
     }
 }
 
+/// Names held back: by layer id and text, those that may not be placed
+/// this frame (gone a moment ago: they do not blink back).
+pub type Held = std::collections::HashSet<(String, String)>;
+
 /// Every layer's names: the largest letters first, then the last layer
-/// first. `size` is the grid's in units.
-pub fn place(layers: &[Layer], size: (i64, i64), hints: &Hints) -> Placed {
+/// first. `size` is the grid's in units. Names that were shown (`hints`)
+/// are placed first, across every layer, where they were: a name on show
+/// is not pushed off by one coming in, however large. Names in `held` are
+/// not placed.
+pub fn place(layers: &[Layer], size: (i64, i64), hints: &Hints, held: &Held) -> Placed {
     let mut taken = Mask::new(size.0.max(0) as usize, size.1.max(0) as usize);
     let mut out = Placed::default();
     let mut order: Vec<&Layer> = layers.iter().collect();
     order.sort_by_key(|l| (std::cmp::Reverse(l.metrics.letter.0 * l.metrics.letter.1), std::cmp::Reverse(l.index)));
-    for layer in order {
-        let mut seen: HashMap<&str, Vec<(f64, f64)>> = HashMap::new();
-        let was = |named: &Named| hints.get(&(layer.id.to_string(), named.text.clone())).map(Vec::as_slice).unwrap_or(&[]);
-        // First every name where it was (a road's name is on every piece of
-        // the road: the piece it was on must not lose it to one before it),
-        // then the rest, as they come.
-        let mut done = vec![false; layer.names.len()];
+    let key = |layer: &Layer, named: &Named| (layer.id.to_string(), named.text.clone());
+    let mut seen: Vec<HashMap<&str, Vec<(f64, f64)>>> = vec![HashMap::new(); order.len()];
+    let mut done: Vec<Vec<bool>> = order.iter().map(|l| vec![false; l.names.len()]).collect();
+    // First every name where it was, every layer (a road's name is on every
+    // piece of the road: the piece it was on must not lose it to one
+    // before it).
+    for (li, layer) in order.iter().enumerate() {
         for (i, named) in layer.names.iter().enumerate() {
-            if !was(named).is_empty() {
-                done[i] = place_one(layer, named, was(named), true, &mut taken, &mut seen, &mut out);
+            let k = key(layer, named);
+            if held.contains(&k) {
+                continue;
+            }
+            if let Some(was) = hints.get(&k).filter(|w| !w.is_empty()) {
+                done[li][i] = place_one(layer, named, was, true, &mut taken, &mut seen[li], &mut out);
             }
         }
+    }
+    // Then the rest, as they come.
+    for (li, layer) in order.iter().enumerate() {
         for (i, named) in layer.names.iter().enumerate() {
-            if !done[i] || matches!(named.shape, Shape::Road(_)) {
-                place_one(layer, named, &[], false, &mut taken, &mut seen, &mut out);
+            if held.contains(&key(layer, named)) {
+                continue;
+            }
+            if !done[li][i] || matches!(named.shape, Shape::Road(_)) {
+                place_one(layer, named, &[], false, &mut taken, &mut seen[li], &mut out);
             }
         }
     }
@@ -406,7 +423,7 @@ mod tests {
     fn a_level_road_is_named_along_it_and_a_steep_one_down_it() {
         let paint = TextPaint { spacing: 100, ..TextPaint::default() };
         let names = vec![road("Main", &[(2.0, 10.0), (30.0, 10.0)]), road("Elm", &[(36.0, 2.0), (36.0, 38.0)])];
-        let placed = place(&[layer(&paint, &names)], (40, 20), &Hints::new());
+        let placed = place(&[layer(&paint, &names)], (40, 20), &Hints::new(), &Held::new());
         assert_eq!(placed.runs.len(), 2);
         let main = &placed.runs[0];
         assert!(!main.down && main.y == 5 && main.text.len() == 4);
@@ -418,22 +435,22 @@ mod tests {
     fn a_name_stays_where_it_was() {
         let paint = TextPaint { spacing: 100, ..TextPaint::default() };
         let names = vec![road("Main", &[(2.0, 10.0), (38.0, 10.0)])];
-        let first = place(&[layer(&paint, &names)], (40, 20), &Hints::new()).runs[0].x;
+        let first = place(&[layer(&paint, &names)], (40, 20), &Hints::new(), &Held::new()).runs[0].x;
         // Last time it was at x = 30: the road passes there, so there it goes.
         let hints = Hints::from([((String::new(), "Main".to_string()), vec![(30.0, 5.4)])]);
-        let run = &place(&[layer(&paint, &names)], (40, 20), &hints).runs[0];
+        let run = &place(&[layer(&paint, &names)], (40, 20), &hints, &Held::new()).runs[0];
         assert_ne!(first, 28);
         assert_eq!((run.x, run.y), (28, 5));
         // A hint far off the road is no hint.
         let hints = Hints::from([((String::new(), "Main".to_string()), vec![(30.0, 15.0)])]);
-        assert_eq!(place(&[layer(&paint, &names)], (40, 20), &hints).runs[0].x, first);
+        assert_eq!(place(&[layer(&paint, &names)], (40, 20), &hints, &Held::new()).runs[0].x, first);
     }
 
     #[test]
     fn names_never_overlap() {
         let paint = TextPaint { spacing: 30, padding: 0, ..TextPaint::default() };
         let names = vec![road("Alpha", &[(0.0, 10.0), (40.0, 10.0)]), road("Beta", &[(0.0, 10.4), (40.0, 10.4)])];
-        let placed = place(&[layer(&paint, &names)], (40, 20), &Hints::new());
+        let placed = place(&[layer(&paint, &names)], (40, 20), &Hints::new(), &Held::new());
         let mut cells = std::collections::HashSet::new();
         for r in &placed.runs {
             for i in 0..r.text.len() {
@@ -447,7 +464,7 @@ mod tests {
     fn a_marked_place_has_its_name_beside_the_mark() {
         let paint = TextPaint { marker: Some(Marker::Char('*')), ..TextPaint::default() };
         let names = vec![Named { text: "Pavia".into(), rank: 1.0, extent: 1.0, shape: Shape::Pin(Coord { x: 10.5, y: 21.0 }), feature: 0 }];
-        let placed = place(&[layer(&paint, &names)], (40, 20), &Hints::new());
+        let placed = place(&[layer(&paint, &names)], (40, 20), &Hints::new(), &Held::new());
         assert_eq!(placed.marks.len(), 1);
         let (mark, run) = (&placed.marks[0], &placed.runs[0]);
         assert_eq!((mark.x, mark.y), (10, 10));
@@ -455,7 +472,7 @@ mod tests {
         // Padded, as the terminal profile's places are: the padding keeps
         // other names off, not the name's own mark a cell away.
         let padded = TextPaint { padding: 2, ..paint };
-        let placed = place(&[layer(&padded, &names)], (40, 20), &Hints::new());
+        let placed = place(&[layer(&padded, &names)], (40, 20), &Hints::new(), &Held::new());
         assert_eq!((placed.marks.len(), placed.runs.len()), (1, 1));
         assert_eq!((placed.runs[0].x, placed.runs[0].y), (12, 10));
     }

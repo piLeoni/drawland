@@ -416,7 +416,7 @@ impl Drawer {
         let layers = named(resolved(&output, layers), names);
         let origin = drawland_grid::origin(&output, &screen);
         let picture = match drawland_grid::View::of(&output, screen) {
-            Some(view) => recall.render(&view, &layers),
+            Some(view) => recall.render(&view, &layers, clock()),
             None => {
                 *recall = drawland_grid::Recall::default();
                 drawland_grid::render(&screen, origin, &layers)
@@ -437,14 +437,49 @@ impl Drawer {
         let layers = named(resolved(&output, layers), names);
         let origin = drawland_grid::origin(&output, &screen);
         let orbit = Orbit::new(output.center, radius, &screen);
+        use drawland_core::grammar_run::PaintShape;
+        use drawland_core::labels::{Named, Shape};
+        let now = clock();
+        let cell = screen.cell();
+        let key = |l: &drawland_core::grammar_run::Painted, n: &Named| (l.id.clone(), n.text.clone());
+        // Each name's place, on the Earth.
+        let mut pins = std::collections::HashMap::new();
+        for l in &layers {
+            if let PaintShape::Names(ns) = &l.shape {
+                for n in ns {
+                    if let Shape::Pin(c) = n.shape {
+                        if let Some(g) = orbit.ground((c.x / cell.0, c.y / cell.1)) {
+                            pins.insert(key(l, n), g);
+                        }
+                    }
+                }
+            }
+        }
+        // A name on show that this frame's data lacks (its tiles read
+        // otherwise) is put back from memory at its place, for a moment.
+        let mut layers = layers;
+        let mut kept = drawland_grid::place::Held::new();
+        for (k, pin) in recall.globe_keepable(now) {
+            if pins.contains_key(&k) {
+                continue;
+            }
+            let Some(g) = orbit.grid(pin) else { continue };
+            let Some(l) = layers.iter_mut().find(|l| l.id == k.0 && matches!(l.shape, PaintShape::Names(_))) else { continue };
+            if let PaintShape::Names(ns) = &mut l.shape {
+                ns.push(Named { text: k.1.clone(), rank: 1.0, extent: 1.0, shape: Shape::Pin(geo::Coord { x: g.0 * cell.0, y: g.1 * cell.1 }), feature: 0 });
+            }
+            pins.insert(k.clone(), pin);
+            kept.insert(k);
+        }
         let hints = recall.globe_hints(|ll| orbit.grid(ll));
-        let (mut picture, placed) = drawland_grid::render_hinted(&screen, origin, &layers, &hints);
-        recall.keep_on_globe(&placed, &layers, |g| orbit.ground(g));
+        let held = recall.globe_held(now);
+        let (mut picture, placed) = drawland_grid::render_hinted(&screen, origin, &layers, &hints, &held);
+        recall.keep_on_globe(&placed, &layers, |g| orbit.ground(g), now, &kept, &pins);
         // The names alone, placed where they are with the map: placing
         // reads the names and nothing under them.
         let names = names.then(|| {
             let names: Vec<_> = layers.iter().filter(|l| matches!(l.shape, drawland_core::grammar_run::PaintShape::Names(_))).cloned().collect();
-            drawland_grid::render_hinted(&screen, origin, &names, &hints).0
+            drawland_grid::render_hinted(&screen, origin, &names, &hints, &held).0
         });
         picture.globe(radius, names.as_ref(), &drawland_grid::Sky { lng: output.center.0, lat: output.center.1, unix: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64()) });
         Ok(Painting { title: grammar.title.clone(), picture })
@@ -797,4 +832,11 @@ fn named(mut layers: Vec<drawland_core::grammar_run::Painted>, names: bool) -> V
         layers.retain(|l| !matches!(l.shape, drawland_core::grammar_run::PaintShape::Names(_)));
     }
     layers
+}
+
+/// Seconds since this process first asked: the clock names come and go by
+/// ([`drawland_grid::scene::HOLD`]).
+fn clock() -> f64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64()
 }

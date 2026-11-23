@@ -93,14 +93,92 @@ impl View {
 ///   over; held to the screen, the sea stays still and the coast moves.
 #[derive(Clone, Debug, Default)]
 pub struct Recall {
-    names: HashMap<(String, String), Vec<(f64, f64)>>,
+    names: HashMap<(String, String), Seen>,
     /// Where the names were on a globe: `(lng, lat)`, the same keys. A
     /// globe turns rather than moves, so its names are kept on the Earth.
-    places: HashMap<(String, String), Vec<(f64, f64)>>,
+    places: HashMap<(String, String), Seen>,
     anchor: Option<Anchor>,
     /// The scale of the last frame, and where the world's origin was on
     /// its screen (units).
     phase: Option<(f64, (f64, f64))>,
+}
+
+/// How long a name's coming and going is held, seconds: one gone may not
+/// come back sooner, one shown is kept that long when its data drops out
+/// (a globe's frame read other tiles). Names come and go no faster: they
+/// do not blink.
+pub const HOLD: f64 = 1.0;
+
+/// What a name did lately: where it was (each piece of a road's), since
+/// when it is on show, since when it is gone, and since when it is kept
+/// from memory with no data under it.
+#[derive(Clone, Debug)]
+struct Seen {
+    at: Vec<(f64, f64)>,
+    /// Its place's point (a globe's names: `(lng, lat)`), to put it back
+    /// from memory.
+    pin: Option<(f64, f64)>,
+    gone: Option<f64>,
+    kept: Option<f64>,
+}
+
+/// The names on show, at their places in a picture's grid units.
+fn hints_of(seen: &HashMap<(String, String), Seen>, grid: impl Fn((f64, f64)) -> Option<(f64, f64)>) -> Hints {
+    seen.iter().filter(|(_, s)| s.gone.is_none()).map(|(k, s)| (k.clone(), s.at.iter().filter_map(|&p| grid(p)).collect())).collect()
+}
+
+/// The names gone less than [`HOLD`] ago: not placed again yet.
+fn held_of(seen: &HashMap<(String, String), Seen>, now: f64) -> crate::place::Held {
+    seen.iter().filter(|(_, s)| s.gone.is_some_and(|t| now - t < HOLD)).map(|(k, _)| k.clone()).collect()
+}
+
+/// Where the names are now, and what came and went: one placed is on show
+/// (`kept` since `now` when it is in `kept`, placed from memory); one on
+/// show and not placed is gone from `now`; one gone [`HOLD`] ago is
+/// forgotten.
+fn keep_in(
+    seen: &mut HashMap<(String, String), Seen>,
+    placed: &Placed,
+    layers: &[Painted],
+    ground: impl Fn((f64, f64)) -> Option<(f64, f64)>,
+    now: f64,
+    kept: &crate::place::Held,
+    pins: &HashMap<(String, String), (f64, f64)>,
+) {
+    let mut here: HashMap<(String, String), Vec<(f64, f64)>> = HashMap::new();
+    for run in &placed.runs {
+        let id = layers.get(run.layer).map_or(String::new(), |l| l.id.clone());
+        let at = here.entry((id, run.text.iter().collect())).or_default();
+        if let Some(g) = ground(run.at) {
+            at.push(g);
+        }
+    }
+    seen.retain(|k, s| {
+        if here.contains_key(k) {
+            return true;
+        }
+        match s.gone {
+            None => {
+                s.gone = Some(now);
+                s.kept = None;
+                true
+            }
+            Some(t) => now - t < HOLD,
+        }
+    });
+    for (k, at) in here {
+        let from_memory = kept.contains(&k);
+        let pin = pins.get(&k).copied();
+        let s = seen.entry(k).or_insert(Seen { at: Vec::new(), pin: None, gone: None, kept: None });
+        if !at.is_empty() {
+            s.at = at;
+        }
+        if pin.is_some() {
+            s.pin = pin;
+        }
+        s.gone = None;
+        s.kept = if from_memory { s.kept.or(Some(now)) } else { None };
+    }
 }
 
 /// The ground point (web Mercator metres) patterns are read from, at the
@@ -141,54 +219,78 @@ impl Recall {
         origin
     }
 
-    /// Where the names were, in grid units of a picture (`grid` from web
-    /// Mercator metres to its grid units).
+    /// Where the names on show were, in grid units of a picture (`grid`
+    /// from web Mercator metres to its grid units).
     pub fn hints(&self, grid: impl Fn((f64, f64)) -> (f64, f64)) -> Hints {
-        self.names.iter().map(|(key, at)| (key.clone(), at.iter().map(|&m| grid(m)).collect())).collect()
+        hints_of(&self.names, |m| Some(grid(m)))
+    }
+
+    /// The names gone less than [`HOLD`] before `now` (seconds): held back.
+    pub fn held(&self, now: f64) -> crate::place::Held {
+        held_of(&self.names, now)
     }
 
     /// Where the names are now (`ground` from grid units to web Mercator
-    /// metres), forgetting where they were. `layers` are the picture's.
-    pub fn keep(&mut self, placed: &Placed, layers: &[Painted], ground: impl Fn((f64, f64)) -> (f64, f64)) {
-        self.names.clear();
-        for run in &placed.runs {
-            let id = layers.get(run.layer).map_or(String::new(), |l| l.id.clone());
-            self.names.entry((id, run.text.iter().collect())).or_default().push(ground(run.at));
-        }
+    /// metres), and which came and went, at `now`. `layers` are the
+    /// picture's.
+    pub fn keep(&mut self, placed: &Placed, layers: &[Painted], ground: impl Fn((f64, f64)) -> (f64, f64), now: f64) {
+        keep_in(&mut self.names, placed, layers, |g| Some(ground(g)), now, &Default::default(), &HashMap::new());
     }
 
-    /// Where the names were on a globe, in grid units of the picture being
-    /// placed (`grid` from `(lng, lat)`, `None` round the back).
+    /// Where the names on show on a globe were, in grid units of the
+    /// picture being placed (`grid` from `(lng, lat)`, `None` round the
+    /// back).
     pub fn globe_hints(&self, grid: impl Fn((f64, f64)) -> Option<(f64, f64)>) -> Hints {
-        self.places.iter().map(|(key, at)| (key.clone(), at.iter().filter_map(|&p| grid(p)).collect())).collect()
+        hints_of(&self.places, grid)
+    }
+
+    /// The globe's names gone less than [`HOLD`] before `now`: held back.
+    pub fn globe_held(&self, now: f64) -> crate::place::Held {
+        held_of(&self.places, now)
+    }
+
+    /// The globe's names on show, each with its place's point (`(lng,
+    /// lat)`), that may be kept from memory at `now` when this frame's data
+    /// lacks them: not kept so for [`HOLD`] already.
+    pub fn globe_keepable(&self, now: f64) -> Vec<((String, String), (f64, f64))> {
+        self.places
+            .iter()
+            .filter(|(_, s)| s.gone.is_none() && s.kept.is_none_or(|t| now - t < HOLD))
+            .filter_map(|(k, s)| s.pin.map(|p| (k.clone(), p)))
+            .collect()
     }
 
     /// The names a globe showed last, by layer id and text.
     pub fn globe_names(&self) -> impl Iterator<Item = &(String, String)> {
-        self.places.keys()
+        self.places.iter().filter(|(_, s)| s.gone.is_none()).map(|(k, _)| k)
     }
 
     /// Where the names are now on a globe (`ground` from grid units to
-    /// `(lng, lat)`), forgetting where they were. `layers` are the picture's.
-    pub fn keep_on_globe(&mut self, placed: &Placed, layers: &[Painted], ground: impl Fn((f64, f64)) -> Option<(f64, f64)>) {
-        self.places.clear();
-        for run in &placed.runs {
-            let Some(at) = ground(run.at) else { continue };
-            let id = layers.get(run.layer).map_or(String::new(), |l| l.id.clone());
-            self.places.entry((id, run.text.iter().collect())).or_default().push(at);
-        }
+    /// `(lng, lat)`), and which came and went, at `now`; `kept` those
+    /// placed from memory, `pins` each name's place's point. `layers` are
+    /// the picture's.
+    pub fn keep_on_globe(
+        &mut self,
+        placed: &Placed,
+        layers: &[Painted],
+        ground: impl Fn((f64, f64)) -> Option<(f64, f64)>,
+        now: f64,
+        kept: &crate::place::Held,
+        pins: &HashMap<(String, String), (f64, f64)>,
+    ) {
+        keep_in(&mut self.places, placed, layers, ground, now, kept, pins);
     }
 
     /// A picture of `view` painted from its own layers ([`crate::render`]),
-    /// each name first tried where it was.
-    pub fn render(&mut self, view: &View, layers: &[Painted]) -> Picture {
+    /// each name first tried where it was, at `now` (seconds).
+    pub fn render(&mut self, view: &View, layers: &[Painted], now: f64) -> Picture {
         let origin = self.origin(view, view.origin());
         let (w, h) = view.screen.size();
         let (cw, ch) = view.screen.cell();
         let (x0, y0) = (view.center.0 - w / 2.0 * view.per_unit, view.center.1 + h / 2.0 * view.per_unit);
         let grid = |(mx, my): (f64, f64)| ((mx - x0) / view.per_unit / cw, (y0 - my) / view.per_unit / ch);
-        let (picture, placed) = crate::render_hinted(&view.screen, origin, layers, &self.hints(grid));
-        self.keep(&placed, layers, |(gx, gy)| (x0 + gx * cw * view.per_unit, y0 - gy * ch * view.per_unit));
+        let (picture, placed) = crate::render_hinted(&view.screen, origin, layers, &self.hints(grid), &self.held(now));
+        self.keep(&placed, layers, |(gx, gy)| (x0 + gx * cw * view.per_unit, y0 - gy * ch * view.per_unit), now);
         picture
     }
 }
@@ -330,8 +432,8 @@ impl Scene {
             ((ux * k + t.x) / cw, (uy * k + t.y) / ch)
         };
         let origin = recall.origin(view, origin);
-        let (mut picture, placed) = crate::render_hinted(&view.screen, origin, &layers, &recall.hints(grid));
-        recall.keep(&placed, &layers, ground);
+        let (mut picture, placed) = crate::render_hinted(&view.screen, origin, &layers, &recall.hints(grid), &recall.held(seconds));
+        recall.keep(&placed, &layers, ground, seconds);
         // The scene's edge, a cell and a half in: its own shores and lines
         // along it are the edge of what was fetched, not of the land.
         let (mx, my) = (1.5 * cw, 1.5 * ch);
@@ -361,6 +463,44 @@ fn moved(shape: &Shape, to: &impl Fn(Coord<f64>) -> Coord<f64>) -> Shape {
 mod tests {
     use super::*;
     use drawland_core::paint::{FillPaint, Halo, Look, ScreenKind};
+
+    /// What came and went: a name gone does not come back for [`HOLD`];
+    /// one on show that the data drops is kept from memory for [`HOLD`],
+    /// no longer.
+    #[test]
+    fn names_come_and_go_no_faster_than_the_hold() {
+        use crate::place::{Held, Placed, Run};
+        let layers = vec![Painted {
+            id: "places".into(),
+            look: Look::Text(drawland_core::paint::TextPaint::default()),
+            halo: Halo(0, 0),
+            shape: PaintShape::Names(vec![]),
+        }];
+        let run = |text: &str| Run { layer: 0, text: text.chars().collect(), x: 0, y: 0, down: false, at: (5.0, 5.0) };
+        let shown = |names: &[&str]| Placed { runs: names.iter().map(|t| run(t)).collect(), marks: vec![] };
+        let key = |t: &str| ("places".to_string(), t.to_string());
+        let pins = HashMap::from([(key("Roma"), (12.5, 41.9))]);
+        let mut r = Recall::default();
+        let ground = |g: (f64, f64)| Some(g);
+        r.keep_on_globe(&shown(&["Roma", "Bari"]), &layers, ground, 0.0, &Held::new(), &pins);
+        assert!(r.globe_held(0.1).is_empty());
+        // Bari goes at 0.2: held back until 1.2, free after.
+        r.keep_on_globe(&shown(&["Roma"]), &layers, ground, 0.2, &Held::new(), &pins);
+        assert!(r.globe_held(0.5).contains(&key("Bari")));
+        assert!(r.globe_held(1.0).contains(&key("Bari")));
+        assert!(!r.globe_held(1.3).contains(&key("Bari")));
+        // Roma, on show, may be kept from memory at its place when the data
+        // drops it; kept so from 0.3, no longer than until 1.3.
+        assert_eq!(r.globe_keepable(0.3), vec![(key("Roma"), (12.5, 41.9))]);
+        r.keep_on_globe(&shown(&["Roma"]), &layers, ground, 0.3, &Held::from([key("Roma")]), &pins);
+        assert_eq!(r.globe_keepable(1.0).len(), 1);
+        assert!(r.globe_keepable(1.4).is_empty(), "kept from memory a hold, no longer");
+        // Its data back, it is on show as before, and keepable again later.
+        r.keep_on_globe(&shown(&["Roma"]), &layers, ground, 1.5, &Held::new(), &pins);
+        assert_eq!(r.globe_keepable(1.6).len(), 1);
+        // Where it was, it is first tried again.
+        assert_eq!(r.globe_hints(|g| Some(g)).get(&key("Roma")), Some(&vec![(5.0, 5.0)]));
+    }
 
     fn square(x: f64, y: f64, s: f64) -> Polygon<f64> {
         Polygon::new(LineString::from(vec![(x, y), (x + s, y), (x + s, y + s), (x, y + s), (x, y)]), vec![])

@@ -224,12 +224,12 @@ pub fn origin(output: &Output, screen: &Screen) -> (i64, i64) {
 
 /// The layers, bottom first, painted on `screen`; `origin` from [`origin`].
 pub fn render(screen: &Screen, origin: (i64, i64), layers: &[Painted]) -> Picture {
-    render_hinted(screen, origin, layers, &place::Hints::new()).0
+    render_hinted(screen, origin, layers, &place::Hints::new(), &place::Held::new()).0
 }
 
 /// [`render`], each name first tried where `hints` say it was; with the
 /// names as placed.
-pub fn render_hinted(screen: &Screen, origin: (i64, i64), layers: &[Painted], hints: &place::Hints) -> (Picture, place::Placed) {
+pub fn render_hinted(screen: &Screen, origin: (i64, i64), layers: &[Painted], hints: &place::Hints, held: &place::Held) -> (Picture, place::Placed) {
     let cells = screen.kind == ScreenKind::Text;
     let unit = screen.cell();
     let size = (screen.width as i64, screen.height as i64);
@@ -249,7 +249,7 @@ pub fn render_hinted(screen: &Screen, origin: (i64, i64), layers: &[Painted], hi
             _ => None,
         })
         .collect();
-    let placed = place::place(&texts, size, hints);
+    let placed = place::place(&texts, size, hints, held);
     let picture = match screen.kind {
         ScreenKind::Bitmap => {
             Picture::Bitmap(bitmap::paint(layers, &placed, screen.width as usize, screen.height as usize, screen.invert, origin))
