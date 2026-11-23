@@ -421,6 +421,13 @@ impl Chrome {
         self.free = if x0 == 0 { self.width } else { x0 };
         let (top, bottom) = (self.top, self.height - 1);
         self.fill(x0, top, cw, bottom - top, Role::Ground);
+        // Its edge, a line: on a bitmap one pixel at the cell's left, the
+        // column's ground right up to it.
+        if x0 > 0 {
+            for y in top..bottom {
+                self.put(x0, y, '│', Role::Rule);
+            }
+        }
         self.zone(x0, top, cw, bottom - top, "none");
         // The header, fixed: what it is, and × to close it.
         self.fill(x0 + 1, top, cw - 1, 1, Role::Panel);
@@ -475,15 +482,15 @@ impl Chrome {
     /// A tab on an edge, halfway down under the bar, that slides the column
     /// in or out: `>` on the column's edge, `<` on the screen's.
     fn tab(&mut self, right: usize, label: &str) {
-        if right < 3 || self.height < self.top + 6 {
+        if right < 2 || self.height < self.top + 6 {
             return;
         }
-        // A box three cells square, the arrow in its middle, on paper: it
-        // stands out of any map under it, as the tools' box does.
-        let (x, y) = (right - 3, self.top + (self.height - 1 - self.top) / 2);
-        self.border(x, y - 1, 3, 3);
-        self.put(x + 1, y, label.chars().next().unwrap_or('>'), Role::Panel);
-        self.zone(x, y - 1, 3, 3, "column");
+        // A solid block two cells across and three down, the arrow cut out
+        // of its middle: it stands out of any map, with no paper round it.
+        let (x, y) = (right - 2, self.top + (self.height - 1 - self.top) / 2);
+        self.fill(x, y - 1, 2, 3, Role::On);
+        self.put(x, y, label.chars().next().unwrap_or('>'), Role::On);
+        self.zone(x, y - 1, 2, 3, "column");
     }
 
     /// The column's sections as cards, laid out on a sheet as tall as they
@@ -722,6 +729,11 @@ impl<'a> Pixels<'a> {
         if let Some(black) = self.card_edge(px, py) {
             return Some(black);
         }
+        // The column's edge: a pixel's line at the cell's left, its ground
+        // pattern the rest of the cell.
+        if ch == '│' && role == Role::Rule && cx == c.free && c.free < c.width && cy >= c.top {
+            return Some(x == 0 || (py % 2 == 0 && (px + py / 2 * 2) % 4 == 0));
+        }
         Some(match role {
             Role::On | Role::Brand => !ink,
             // The column's ground: one pixel in eight, staggered row to row,
@@ -908,12 +920,12 @@ mod tests {
         m.column = Some(vec![Line::Head("screen".into()), Line::Row(vec![Button::new("10", "size:10"), Button::new("12", "size:12").on(true)])]);
         let c = Chrome::lay(&m, 90, 30);
         let x0 = 90 - column_width(90);
-        assert_eq!(c.cell(x0, 5), Some((' ', Role::Ground)), "no line beside the column");
+        assert_eq!(c.cell(x0, 5), Some(('│', Role::Rule)), "the column's edge");
         // Its tab, on its edge halfway down, slides it out.
         let mid = 1 + (30 - 1 - 1) / 2;
-        assert_eq!(c.cell(x0 - 2, mid), Some(('>', Role::Panel)));
-        assert_eq!(c.cell(x0 - 3, mid - 1), Some(('┌', Role::Rule)), "in a box");
-        assert_eq!(c.hit(x0 - 2, mid + 1), Some("column"));
+        assert_eq!(c.cell(x0 - 2, mid), Some(('>', Role::On)), "a solid tab, its arrow cut out");
+        assert_eq!(c.cell(x0 - 1, mid - 1), Some((' ', Role::On)));
+        assert_eq!(c.hit(x0 - 1, mid + 1), Some("column"));
         assert_eq!(c.cards.len(), 1, "the section a card");
         assert!(row(&c, 1).contains("settings") && row(&c, 1).contains(" × "), "{}", row(&c, 1));
         assert_eq!(c.hit(89 - 2, 1), Some("column"), "× closes it");
@@ -1003,7 +1015,7 @@ mod tests {
     fn a_closed_column_has_its_tab_on_the_screen_edge() {
         let c = Chrome::lay(&model(), 80, 24);
         let mid = 1 + (24 - 1 - 1) / 2;
-        assert_eq!(c.cell(78, mid), Some(('<', Role::Panel)));
-        assert_eq!(c.hit(77, mid - 1), Some("column"));
+        assert_eq!(c.cell(78, mid), Some(('<', Role::On)));
+        assert_eq!(c.hit(79, mid - 1), Some("column"));
     }
 }

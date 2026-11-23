@@ -133,6 +133,9 @@ pub fn run(drawer: &Drawer, path: &Path, place: &Place, port: u16) -> Result<(),
     }
     // Scenes are built here, the newest view asked for first.
     let mut pending: Vec<Option<Ask>> = vec![None; styles.len()];
+    // Where each style's names were on its last globe: the next is placed
+    // from there, so they turn with it.
+    let mut globe_recall: Vec<Recall> = vec![Recall::default(); styles.len()];
     while let Ok((i, ask)) = wanted.recv() {
         pending[i] = Some(ask);
         while let Ok((i, newer)) = wanted.try_recv() {
@@ -155,7 +158,7 @@ pub fn run(drawer: &Drawer, path: &Path, place: &Place, port: u16) -> Result<(),
             };
             let t = Instant::now();
             if far {
-                let painted = globe(drawer, &profile, &grammar, &ask);
+                let painted = globe(drawer, &profile, &grammar, &ask, &mut globe_recall[i]);
                 let mut inner = style.inner.lock().unwrap();
                 if inner.generation == generation {
                     match painted {
@@ -220,7 +223,7 @@ fn build(drawer: &Drawer, profile: &Profile, grammar: &Grammar, view: &View) -> 
 /// The view far out: the graph painted on a globe round its centre, the
 /// view's own size, past the rim cleared. Each is a run of the graph, on
 /// tiles a few levels deep.
-fn globe(drawer: &Drawer, profile: &Profile, grammar: &Grammar, ask: &Ask) -> Result<Picture, String> {
+fn globe(drawer: &Drawer, profile: &Profile, grammar: &Grammar, ask: &Ask, recall: &mut Recall) -> Result<Picture, String> {
     let view = &ask.view;
     let (lng, lat) = drawland_grid::scene::geographic(view.center);
     let mut grammar = grammar.clone();
@@ -230,7 +233,7 @@ fn globe(drawer: &Drawer, profile: &Profile, grammar: &Grammar, ask: &Ask) -> Re
     grammar.output.scale.0 = scale;
     grammar.output.tile_zoom = Some(view.tile_zoom());
     grammar.output.fit_screen()?;
-    Ok(drawer.paint_globe(&grammar, &Place::at(lat, lng), profile.dir(), &(), crate::globe::radius(scale), ask.names_past_rim)?.picture)
+    Ok(drawer.paint_globe(&grammar, &Place::at(lat, lng), profile.dir(), &(), crate::globe::radius(scale), ask.names_past_rim, recall)?.picture)
 }
 
 /// A request: its method, target (`/frame?…`) and body.

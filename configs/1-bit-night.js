@@ -27,7 +27,11 @@ const NAMED = [...MAJOR, "tertiary"]
 // 2. FEATURES & GEOMETRY
 // ---------------------------------------------------------------------------
 
-const water = areas.polygons(features.tiles("water"))
+// Closed (grown a pixel, shrunk back): the tiles' pieces of one sea meet
+// along their borders with hairline gaps, which the shore would draw as
+// straight lines across open water; closing joins them and leaves the
+// coasts where they are.
+const water = areas.grow(areas.grow(areas.polygons(features.tiles("water")), 1), -1)
 const canals = lines.of(features.tiles("waterway:canal,river,stream"))
 // Parks on land only: a marine reserve (the Pelagos Sanctuary, a triangle
 // from Provence to Liguria to Corsica) is a park in the tiles, not on the sea.
@@ -35,6 +39,10 @@ const parks = areas.difference(areas.polygons(features.tiles("parks", "grass", "
 const buildings = areas.polygons(features.tiles("buildings"))
 const roads = features.tiles("roads")
 const major = lines.of(features.where(roads, { class: MAJOR }))
+// Far out, the roads by class: fewer the farther, each a single line.
+const motorways = lines.of(features.where(roads, { class: "motorway" }))
+const trunks = lines.of(features.where(roads, { class: "trunk" }))
+const arterials = lines.of(features.where(roads, { class: ["primary", "secondary"] }))
 const minor = lines.of(features.where(roads, { class: MINOR }))
 const rail = lines.of(features.tiles("rail"))
 const streetNames = features.where(features.tiles("road_names"), { class: NAMED })
@@ -49,12 +57,19 @@ paint({ id: "canals", from: canals, halo: 1 })
 paint({ id: "parks", from: parks, fill: { pattern: "stipple" } })
 // Inverted, a dot of ink is a lit window.
 paint({ id: "buildings", from: buildings, fill: { pattern: "dots" } })
-paint({ id: "streets", from: minor, halo: 1 })
-paint({ id: "rail", from: rail, line: { dash: [4, 2] }, halo: 1 })
-// Main roads white between black edges: a black line two pixels wider,
-// then the road over it in white.
-paint({ id: "road_edges", from: major, line: { width: 5 }, halo: 1 })
-paint({ id: "roads", from: major, line: { width: 3, ink: "white" } })
+// Streets only from a town's width, railways from a region's.
+paint({ id: "streets", from: minor, minzoom: 12, halo: 1 })
+paint({ id: "rail", from: rail, minzoom: 9, line: { dash: [4, 2] }, halo: 1 })
+// Near (from zoom 11, about a town across the screen) the main roads are
+// cased: a line two pixels wider under each, the road over it. Farther out
+// a cased road is wider than the ground it stands for and the network turns
+// to a tangle, so each is a single line, and only the larger classes as the
+// map widens: motorways from the start, trunks from zoom 6, the rest from 8.
+paint({ id: "road_edges", from: major, minzoom: 11, line: { width: 5 }, halo: 1 })
+paint({ id: "roads", from: major, minzoom: 11, line: { width: 3, ink: "white" } })
+paint({ id: "arterials_far", from: arterials, minzoom: 8, maxzoom: 11, halo: 1 })
+paint({ id: "trunks_far", from: trunks, minzoom: 6, maxzoom: 11, halo: 1 })
+paint({ id: "motorways_far", from: motorways, maxzoom: 11, halo: 1 })
 
 // The names in a hierarchy, by the zoom and what is named (Mapbox
 // expressions, as a web map's style writes them): from far, the oceans

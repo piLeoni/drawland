@@ -94,6 +94,9 @@ impl View {
 #[derive(Clone, Debug, Default)]
 pub struct Recall {
     names: HashMap<(String, String), Vec<(f64, f64)>>,
+    /// Where the names were on a globe: `(lng, lat)`, the same keys. A
+    /// globe turns rather than moves, so its names are kept on the Earth.
+    places: HashMap<(String, String), Vec<(f64, f64)>>,
     anchor: Option<Anchor>,
     /// The scale of the last frame, and where the world's origin was on
     /// its screen (units).
@@ -151,6 +154,28 @@ impl Recall {
         for run in &placed.runs {
             let id = layers.get(run.layer).map_or(String::new(), |l| l.id.clone());
             self.names.entry((id, run.text.iter().collect())).or_default().push(ground(run.at));
+        }
+    }
+
+    /// Where the names were on a globe, in grid units of the picture being
+    /// placed (`grid` from `(lng, lat)`, `None` round the back).
+    pub fn globe_hints(&self, grid: impl Fn((f64, f64)) -> Option<(f64, f64)>) -> Hints {
+        self.places.iter().map(|(key, at)| (key.clone(), at.iter().filter_map(|&p| grid(p)).collect())).collect()
+    }
+
+    /// The names a globe showed last, by layer id and text.
+    pub fn globe_names(&self) -> impl Iterator<Item = &(String, String)> {
+        self.places.keys()
+    }
+
+    /// Where the names are now on a globe (`ground` from grid units to
+    /// `(lng, lat)`), forgetting where they were. `layers` are the picture's.
+    pub fn keep_on_globe(&mut self, placed: &Placed, layers: &[Painted], ground: impl Fn((f64, f64)) -> Option<(f64, f64)>) {
+        self.places.clear();
+        for run in &placed.runs {
+            let Some(at) = ground(run.at) else { continue };
+            let id = layers.get(run.layer).map_or(String::new(), |l| l.id.clone());
+            self.places.entry((id, run.text.iter().collect())).or_default().push(at);
         }
     }
 
