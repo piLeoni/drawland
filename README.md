@@ -343,8 +343,16 @@ across and two down. A length can say its unit, `"3px"` on a bitmap and
 and the wrong one is an error: `px` on a text screen, `ch` on a bitmap, `mm`
 in a `paint`, or `px` on paper. The unit tells which medium a style is for.
 
+A bitmap can have up to sixteen colours instead of one bit:
+`screen: { kind: "bitmap", …, palette: ["#ffffff", "#000000", "#0000aa", …] }`,
+the paper first and the ink second, and any `ink` one of them
+(`configs/16-colour.js` is EGA's sixteen). Any screen can also go back to
+paper: `-o map.svg` writes it for the pen, its pixels as strokes along their
+rows and its characters in a single-line font, a pen for each colour.
+
 ```bash
 drawland configs/1-bit.js -o venice.png              # a 1-bit PNG (or .pbm)
+drawland configs/terminal-ascii.js -o venice.svg     # the ASCII map for the plotter
 drawland configs/terminal.js -o -                    # straight to the terminal (or .ans, .txt, .html, .png)
 drawland term                                        # the map in this terminal, the screen styles built in: arrows move, + and - zoom, q quits
 drawland term configs/1-bit.js --address "Rialto, Venezia"   # any screen profile, a bitmap in Braille
