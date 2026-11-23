@@ -412,6 +412,16 @@ mod terminal {
             // and wheel in SGR's form.
             print!("\x1b[?1049h\x1b[?25l\x1b[2J\x1b[?1000h\x1b[?1002h\x1b[?1006h");
             let _ = std::io::stdout().flush();
+            // A resized terminal wakes the wait for keys (no restart after
+            // the signal), so the map is drawn again at its new size at
+            // once, not at the next key.
+            unsafe {
+                let mut on: libc::sigaction = std::mem::zeroed();
+                on.sa_sigaction = resized as *const () as usize;
+                on.sa_flags = 0;
+                libc::sigemptyset(&mut on.sa_mask);
+                libc::sigaction(libc::SIGWINCH, &on, std::ptr::null_mut());
+            }
             let stderr = unsafe { libc::dup(libc::STDERR_FILENO) };
             let null = unsafe { libc::open(c"/dev/null".as_ptr(), libc::O_WRONLY) };
             if null >= 0 {
@@ -522,7 +532,11 @@ mod terminal {
         (n > 0).then(|| buf[..n].to_vec())
     }
 
+    /// The terminal was resized: nothing to do but be woken.
+    extern "C" fn resized(_: libc::c_int) {}
+
     fn leave(saved: &libc::termios, stderr: i32) {
+        unsafe { libc::signal(libc::SIGWINCH, libc::SIG_DFL) };
         if stderr >= 0 {
             unsafe { libc::dup2(stderr, libc::STDERR_FILENO) };
             unsafe { libc::close(stderr) };
