@@ -121,8 +121,8 @@ enum Command {
     ///
     /// Arrows (or h j k l) and a drag move, + - and the wheel zoom, s picks
     /// a style, n turns the names on and off, p opens the panel, e edits the
-    /// style in $EDITOR, q quits. Without a profile, the built-in night and
-    /// day, written into the cache folder.
+    /// style in $EDITOR, q quits. Without a profile, the built-in styles
+    /// (night, day, ascii and 1-bit), written into the cache folder.
     Term {
         /// A profile whose output is a screen (`output({ screen: … })`);
         /// the screen styles beside it are in its menu.
@@ -288,7 +288,7 @@ mod tests {
         let cache = std::env::temp_dir().join(format!("drawland-term-{}", std::process::id()));
         let night = crate::tty::built_in(&cache).unwrap();
         let names: Vec<String> = crate::chrome::styles(&night, None).into_iter().map(|s| s.name).collect();
-        assert_eq!(names, ["night", "day"]);
+        assert_eq!(names, ["night", "1-bit", "1-bit-chart", "1-bit-night", "ascii", "day"]);
         let _ = std::fs::remove_dir_all(&cache);
     }
 }

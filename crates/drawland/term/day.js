@@ -1,5 +1,5 @@
 // Terminal day: the night's map (`night.js`) in daylight, on paper:
-// ink-blue waves on a pale sea, buildings in warm grey blocks, roads in
+// ink-blue waves on a pale sea, the land green, buildings in warm grey blocks, roads in
 // ochre, names dark. Built into `drawland term` beside the night;
 // `drawland configs/terminal-day.js -o -` prints it.
 title("Terminal day")
@@ -17,7 +17,7 @@ output({
 })
 
 const INK = {
-  land: "#f3efe6",
+  land: "#d3e3b8",
   sea: "#d4e3ee",
   wave: "#4f7fae",
   canal: "#3f78b5",

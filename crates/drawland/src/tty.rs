@@ -26,8 +26,16 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Instant;
 
-/// The styles `drawland term` opens without a profile, night first.
-const BUILT_IN: [(&str, &str); 2] = [("night.js", include_str!("../term/night.js")), ("day.js", include_str!("../term/day.js"))];
+/// The styles `drawland term` opens without a profile, night first: text
+/// and 1-bit (a bitmap shown in Braille).
+const BUILT_IN: [(&str, &str); 6] = [
+    ("night.js", include_str!("../term/night.js")),
+    ("day.js", include_str!("../term/day.js")),
+    ("ascii.js", include_str!("../term/ascii.js")),
+    ("1-bit.js", include_str!("../term/1-bit.js")),
+    ("1-bit-night.js", include_str!("../term/1-bit-night.js")),
+    ("1-bit-chart.js", include_str!("../term/1-bit-chart.js")),
+];
 
 /// The built-in styles written into `<cache>/term` (afresh each time, so an
 /// edit made with `e` lasts till the next start), and the night's path.
