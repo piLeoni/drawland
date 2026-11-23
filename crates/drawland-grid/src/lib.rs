@@ -270,7 +270,7 @@ pub fn render_hinted(screen: &Screen, origin: (i64, i64), layers: &[Painted], hi
     let placed = place::place(&texts, size, hints, held);
     let picture = match screen.kind {
         ScreenKind::Bitmap => {
-            Picture::Bitmap(bitmap::paint(layers, &placed, screen.width as usize, screen.height as usize, screen.invert, origin))
+            Picture::Bitmap(bitmap::paint(layers, &placed, screen.width as usize, screen.height as usize, screen.invert, screen.palette, origin))
         }
         ScreenKind::Text => Picture::Text(text::paint(layers, &placed, screen.width as usize, screen.height as usize, origin)),
     };

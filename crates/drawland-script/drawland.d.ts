@@ -627,7 +627,18 @@ interface Screen {
   height: ScreenLength
   /** White ink on black (an OLED): the bitmap's pixels flipped as it is written. */
   invert?: boolean
+  /**
+   * A bitmap in colours: 2 to 16 of them, the paper first and the ink
+   * second (`"black"` lays the second, `"white"` the paper); every pixel is
+   * one of them, an `ink` the nearest. Written as an indexed PNG.
+   *
+   *   palette: ["#000000", "#55ffff", "#ff55ff", "#ffffff"]
+   */
+  palette?: Color[]
 }
+
+/** A bitmap's ink: `"black"` (default), `"white"` (the paper, to cut out of black), or with a `palette` any colour, its nearest. */
+type BitmapInk = "black" | "white" | Color
 
 /** A colour: `#rgb`, `#rrggbb`, or a terminal name (`black`, `red`, `blue`, `brightcyan`, `gray`…). */
 type Color = string
@@ -689,8 +700,8 @@ interface FillPaint {
   color?: Styled<Color>
   /** Text: the cells' colour under the characters. */
   background?: Styled<Color>
-  /** Bitmap: the ink the pattern is laid in, `"black"` (default) or `"white"`. */
-  ink?: Styled<"black" | "white">
+  /** Bitmap: the ink the pattern is laid in, `"black"` (default) or `"white"`, or a palette's colour. */
+  ink?: Styled<BitmapInk>
   /** Default `true`: the pattern's gaps are cleared. `false`: what lies under shows through them. */
   opaque?: Styled<boolean>
 }
@@ -701,8 +712,8 @@ interface LinePaint {
   width?: Styled<ScreenLength>
   /** Bitmap: pixels on, pixels off. */
   dash?: Styled<[ScreenLength, ScreenLength]>
-  /** Bitmap: `"black"` (default) or `"white"`. */
-  ink?: Styled<"black" | "white">
+  /** Bitmap: `"black"` (default) or `"white"`, or a palette's colour. */
+  ink?: Styled<BitmapInk>
   /**
    * Text: Braille dots (default, the finest), box drawing joined where lines
    * meet (`"box"`, `"heavy"`, `"double"`, `"round"`: a slanted stretch is
@@ -729,8 +740,8 @@ interface TextPaint {
   spacing?: Styled<ScreenLength>
   /** Clear pixels or cells kept between this layer's names and any other's. Default 1. */
   padding?: Styled<ScreenLength>
-  /** Bitmap: `"black"` (default) or `"white"`. */
-  ink?: Styled<"black" | "white">
+  /** Bitmap: `"black"` (default) or `"white"`, or a palette's colour. */
+  ink?: Styled<BitmapInk>
   color?: Styled<Color>
   background?: Styled<Color>
 }

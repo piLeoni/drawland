@@ -8,7 +8,7 @@ use drawland_grid::{render, Format, Picture};
 use geo::{Coord, LineString, MultiPolygon, Polygon};
 
 fn screen(kind: ScreenKind, width: u32, height: u32) -> Screen {
-    Screen { kind, width, height, invert: false }
+    Screen { kind, width, height, invert: false, palette: None }
 }
 
 /// The whole screen as an area, in its units.

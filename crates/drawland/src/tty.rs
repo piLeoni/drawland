@@ -29,13 +29,14 @@ use std::time::Instant;
 
 /// The styles `drawland term` opens without a profile, night first: text
 /// and 1-bit (a bitmap shown in Braille).
-const BUILT_IN: [(&str, &str); 6] = [
+const BUILT_IN: [(&str, &str); 7] = [
     ("night.js", include_str!("../term/night.js")),
     ("day.js", include_str!("../term/day.js")),
     ("ascii.js", include_str!("../term/ascii.js")),
     ("1-bit.js", include_str!("../term/1-bit.js")),
     ("1-bit-night.js", include_str!("../term/1-bit-night.js")),
     ("1-bit-chart.js", include_str!("../term/1-bit-chart.js")),
+    ("16-colour.js", include_str!("../term/16-colour.js")),
 ];
 
 /// The built-in styles written into `<cache>/term` (afresh each time, so an

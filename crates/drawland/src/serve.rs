@@ -23,7 +23,7 @@
 //! kind beside the one served; `/source?style` reads one and a POST there
 //! writes it and draws it again, for the editor page (`/edit?style`).
 
-use drawland_grid::chrome::{self, sizes_for, text_runs, tinted, Host, Now, Ui};
+use drawland_grid::chrome::{self, sizes_for, Host, Now, Ui};
 use crate::tty::open;
 use crate::{Drawer, Place, Profile};
 use drawland_core::grammar::Grammar;
@@ -335,11 +335,7 @@ fn frame(styles: &Styles, want: &mpsc::Sender<(usize, Ask)>, q: &Query) -> Resul
         inner.recall.clear();
     }
     inner.recall.insert(who, recall);
-    let body = match &picture {
-        Picture::Bitmap(b) => b.pbm(),
-        Picture::Text(t) => text_runs(&tinted(t, q.get("theme").as_deref())).into_bytes(),
-    };
-    let kind = if matches!(picture, Picture::Bitmap(_)) { "image/x-portable-bitmap" } else { "application/json" };
+    let (body, kind) = chrome::frame(&picture, q.get("theme").as_deref());
     let mut reply = Reply::ok(kind, body);
     reply.headers = format!("X-Scene: {}\r\nX-Shift: {dx:.4},{dy:.4}\r\n", if building { "building" } else { "ready" });
     Ok(reply)
@@ -380,10 +376,7 @@ fn globe_frame(style: &Style, i: usize, want: &mpsc::Sender<(usize, Ask)>, ask: 
     let (shown, picture) = inner.globe.clone().unwrap();
     let ready = shown == ask;
     drop(inner);
-    let (body, kind) = match &*picture {
-        Picture::Bitmap(b) => (b.pbm(), "image/x-portable-bitmap"),
-        Picture::Text(t) => (text_runs(&tinted(t, q.get("theme").as_deref())).into_bytes(), "application/json"),
-    };
+    let (body, kind) = chrome::frame(&picture, q.get("theme").as_deref());
     let mut reply = Reply::ok(kind, body);
     reply.headers = format!("X-Scene: {}\r\nX-Shift: 0,0\r\nX-Globe: 1\r\n", if ready { "ready" } else { "building" });
     Ok(reply)

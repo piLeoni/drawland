@@ -1,6 +1,7 @@
-//! The 1-bit screen: every pixel black or white, painted a layer at a time,
-//! each layer's halo cleared out of the ones under it first. Written as PNG
-//! (1 bit a pixel) or PBM, or shown in a terminal in Braille.
+//! The bitmap screen: every pixel black or white (1 bit), or one of a
+//! palette's colours (up to 16), painted a layer at a time, each layer's
+//! halo cleared out of the ones under it first. Written as PNG (1 bit a
+//! pixel, or indexed) or PBM, or shown in a terminal in Braille.
 
 use crate::font::font;
 use crate::pattern::{tone_at, Pattern};
@@ -8,41 +9,86 @@ use crate::place::{letter_at, Placed};
 use crate::raster::{area_mask, line_dots, Mask, ToDots};
 use crate::text::Text;
 use drawland_core::grammar_run::{PaintShape, Painted};
-use drawland_core::paint::{FillPaint, Ink, LinePaint, Look, Marker};
+use drawland_core::paint::{FillPaint, Ink, LinePaint, Look, Marker, Palette, Rgb};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Bitmap {
     pub width: usize,
     pub height: usize,
-    /// True where the pixel is black.
-    black: Vec<bool>,
-    /// Written white on black.
+    /// Each pixel's colour: on 1 bit 0 white and 1 black, else an index
+    /// into `palette`.
+    pixels: Vec<u8>,
+    /// Written white on black (1 bit).
     pub invert: bool,
+    /// The colours, when it has more than black and white.
+    pub palette: Option<Palette>,
 }
 
 impl Bitmap {
     pub fn new(width: usize, height: usize, invert: bool) -> Bitmap {
-        Bitmap { width, height, black: vec![false; width * height], invert }
+        Bitmap { width, height, pixels: vec![0; width * height], invert, palette: None }
     }
 
-    /// Whether the pixel shows black (after `invert`).
+    /// A bitmap of `palette`'s colours, all paper.
+    pub fn with_palette(width: usize, height: usize, palette: Option<Palette>, invert: bool) -> Bitmap {
+        Bitmap { palette, ..Bitmap::new(width, height, invert) }
+    }
+
+    /// Whether the pixel shows black (after `invert`): on a palette, whether
+    /// its colour is the darker half.
     pub fn black(&self, x: usize, y: usize) -> bool {
-        self.black[y * self.width + x] != self.invert
+        let i = self.pixels[y * self.width + x];
+        match &self.palette {
+            None => (i == 1) != self.invert,
+            Some(p) => {
+                let Rgb(r, g, b) = p.colours()[i as usize];
+                (r as u32 * 299 + g as u32 * 587 + b as u32 * 114) < 128_000
+            }
+        }
     }
 
-    /// The pixel at `(x, y)` made black or white (before `invert`).
+    /// The pixel's colour, as shown.
+    pub fn colour(&self, x: usize, y: usize) -> Rgb {
+        match &self.palette {
+            Some(p) => p.colours()[self.pixels[y * self.width + x] as usize],
+            None if self.black(x, y) => Rgb(0, 0, 0),
+            None => Rgb(255, 255, 255),
+        }
+    }
+
+    /// The pixel at `(x, y)` made black or white (before `invert`): on a
+    /// palette, its colour nearest black or white.
     pub fn put(&mut self, x: usize, y: usize, black: bool) {
         if x < self.width && y < self.height {
-            self.black[y * self.width + x] = black;
+            self.pixels[y * self.width + x] = match &self.palette {
+                None => black as u8,
+                Some(p) => p.nearest(if black { Rgb(0, 0, 0) } else { Rgb(255, 255, 255) }),
+            };
         }
     }
 
     fn set(&mut self, x: usize, y: usize, ink: Ink) {
-        self.black[y * self.width + x] = ink == Ink::Black;
+        self.pixels[y * self.width + x] = match &self.palette {
+            // On 1 bit a colour is black or white, by its lightness.
+            None => (ink == Ink::Black || matches!(ink, Ink::Colour(c) if (c.0 as u32 + c.1 as u32 + c.2 as u32) < 384)) as u8,
+            Some(p) => p.index(ink),
+        };
     }
 
-    /// A 1-bit greyscale PNG.
+    /// A PNG: 1 bit a pixel, greyscale; with a palette, indexed.
     pub fn png(&self) -> Result<Vec<u8>, String> {
+        if let Some(p) = &self.palette {
+            let mut out = Vec::new();
+            {
+                let mut enc = png::Encoder::new(&mut out, self.width as u32, self.height as u32);
+                enc.set_color(png::ColorType::Indexed);
+                enc.set_depth(png::BitDepth::Eight);
+                enc.set_palette(p.colours().iter().flat_map(|c| [c.0, c.1, c.2]).collect::<Vec<u8>>());
+                let mut writer = enc.write_header().map_err(|e| format!("png: {e}"))?;
+                writer.write_image_data(&self.pixels).map_err(|e| format!("png: {e}"))?;
+            }
+            return Ok(out);
+        }
         let mut out = Vec::new();
         {
             let mut enc = png::Encoder::new(&mut out, self.width as u32, self.height as u32);
@@ -97,19 +143,22 @@ impl Bitmap {
     }
 }
 
-/// The ink a layer lays and the ink its halo clears to.
+/// The ink a layer lays and the ink its halo clears to: a colour's is the
+/// paper.
 fn other(ink: Ink) -> Ink {
     match ink {
         Ink::Black => Ink::White,
         Ink::White => Ink::Black,
+        Ink::Colour(_) => Ink::White,
     }
 }
 
 /// The layers painted on a `w` × `h` bitmap whose top-left pixel is
-/// `origin` in the world's pixels (where the patterns are read).
-pub fn paint(layers: &[Painted], placed: &Placed, w: usize, h: usize, invert: bool, origin: (i64, i64)) -> Bitmap {
+/// `origin` in the world's pixels (where the patterns are read), in
+/// `palette`'s colours when it has one.
+pub fn paint(layers: &[Painted], placed: &Placed, w: usize, h: usize, invert: bool, palette: Option<Palette>, origin: (i64, i64)) -> Bitmap {
     let to = ToDots { per_dot: 1.0 };
-    let mut bmp = Bitmap::new(w, h, invert);
+    let mut bmp = Bitmap::with_palette(w, h, palette, invert);
     for (i, layer) in layers.iter().enumerate() {
         match (&layer.look, &layer.shape) {
             (Look::Fill(f), PaintShape::Area(a)) => {
@@ -231,4 +280,26 @@ pub fn line_mask(lines: &[geo::LineString<f64>], l: &LinePaint, to: ToDots, w: u
         }
     }
     mask
+}
+
+#[cfg(test)]
+mod palette_tests {
+    use super::*;
+
+    #[test]
+    fn a_palette_bitmap_keeps_each_pixels_colour_and_writes_an_indexed_png() {
+        let ega = Palette::new(&[Rgb(255, 255, 255), Rgb(0, 0, 0), Rgb(0, 0, 170), Rgb(85, 255, 85)]).unwrap();
+        // White is the paper, black the ink, a colour its nearest.
+        assert_eq!((ega.index(Ink::White), ega.index(Ink::Black), ega.index(Ink::Colour(Rgb(10, 10, 160)))), (0, 1, 2));
+        let mut b = Bitmap::with_palette(4, 2, Some(ega), false);
+        b.set(0, 0, Ink::Colour(Rgb(80, 250, 90)));
+        b.set(1, 0, Ink::Black);
+        assert_eq!((b.colour(0, 0), b.colour(1, 0), b.colour(2, 0)), (Rgb(85, 255, 85), Rgb(0, 0, 0), Rgb(255, 255, 255)));
+        // Light green reads as white in Braille or a PBM, black as black.
+        assert!(!b.black(0, 0) && b.black(1, 0));
+        let png = b.png().unwrap();
+        // Colour type 3: indexed.
+        assert_eq!(png[25], 3);
+        assert!(Palette::new(&[Rgb(0, 0, 0)]).is_err());
+    }
 }

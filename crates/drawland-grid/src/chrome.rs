@@ -395,6 +395,17 @@ pub fn text_runs(t: &crate::Text) -> String {
     serde_json::Value::Array(rows).to_string()
 }
 
+/// A frame as a page reads it, and its type: a 1-bit bitmap as PBM, one of
+/// a palette's colours as an indexed PNG, text as its runs
+/// ([`text_runs`], in the page's `theme`).
+pub fn frame(picture: &crate::Picture, theme: Option<&str>) -> (Vec<u8>, &'static str) {
+    match picture {
+        crate::Picture::Bitmap(b) if b.palette.is_some() => (b.png().unwrap_or_default(), "image/png"),
+        crate::Picture::Bitmap(b) => (b.pbm(), "image/x-portable-bitmap"),
+        crate::Picture::Text(t) => (text_runs(&tinted(t, theme)).into_bytes(), "application/json"),
+    }
+}
+
 /// Text cells in the page's theme, unless it leaves the map its own colours.
 pub fn tinted(t: &crate::Text, theme: Option<&str>) -> crate::Text {
     let mut t = t.clone();

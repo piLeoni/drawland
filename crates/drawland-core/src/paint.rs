@@ -55,6 +55,69 @@ pub struct Screen {
     /// written. Text ignores it; its colours say.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub invert: bool,
+    /// A bitmap's colours (2 to 16), the paper first, the ink second: each
+    /// pixel is one of them. `None` is 1 bit, white paper and black ink.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub palette: Option<Palette>,
+}
+
+/// A bitmap's colours: up to sixteen, the first the paper, the second the
+/// ink `"black"` lays (`"white"` lays the paper); any other ink is the
+/// nearest of them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Palette {
+    colours: [Rgb; 16],
+    len: u8,
+}
+
+impl Palette {
+    pub const MAX: usize = 16;
+
+    pub fn new(colours: &[Rgb]) -> Result<Palette, String> {
+        if colours.len() < 2 || colours.len() > Self::MAX {
+            return Err(format!("output.screen.palette is 2 to {} colours, the paper first, got {}", Self::MAX, colours.len()));
+        }
+        let mut c = [Rgb(0, 0, 0); 16];
+        c[..colours.len()].copy_from_slice(colours);
+        Ok(Palette { colours: c, len: colours.len() as u8 })
+    }
+
+    pub fn colours(&self) -> &[Rgb] {
+        &self.colours[..self.len as usize]
+    }
+
+    /// The index of the colour nearest `c`.
+    pub fn nearest(&self, c: Rgb) -> u8 {
+        let d = |a: Rgb| {
+            let (r, g, b) = (a.0 as i32 - c.0 as i32, a.1 as i32 - c.1 as i32, a.2 as i32 - c.2 as i32);
+            // Weighted as the eye weighs them.
+            2 * r * r + 4 * g * g + 3 * b * b
+        };
+        (0..self.len).min_by_key(|&i| d(self.colours[i as usize])).unwrap_or(0)
+    }
+
+    /// The index an ink lays: the paper for white, the ink for black, else
+    /// the nearest colour.
+    pub fn index(&self, ink: Ink) -> u8 {
+        match ink {
+            Ink::White => 0,
+            Ink::Black => 1,
+            Ink::Colour(c) => self.nearest(c),
+        }
+    }
+}
+
+impl Serialize for Palette {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.colours().serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for Palette {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Palette, D::Error> {
+        let colours = Vec::<Rgb>::deserialize(d)?;
+        Palette::new(&colours).map_err(serde::de::Error::custom)
+    }
 }
 
 impl<'de> Deserialize<'de> for Screen {
@@ -69,8 +132,13 @@ impl<'de> Deserialize<'de> for Screen {
             height: serde_json::Value,
             #[serde(default)]
             invert: bool,
+            #[serde(default)]
+            palette: Option<Palette>,
         }
         let r = Raw::deserialize(d)?;
+        if r.palette.is_some() && r.kind != ScreenKind::Bitmap {
+            return Err(serde::de::Error::custom("output.screen.palette is a bitmap's: text cells take any colour"));
+        }
         let own = match r.kind {
             ScreenKind::Bitmap => "px",
             ScreenKind::Text => "ch",
@@ -90,7 +158,7 @@ impl<'de> Deserialize<'de> for Screen {
                 _ => Err(serde::de::Error::custom(format!("output.screen.{k} is a whole number of {own}, like 120 or \"120{own}\", got {v}"))),
             }
         };
-        Ok(Screen { kind: r.kind, width: count("width", &r.width)?, height: count("height", &r.height)?, invert: r.invert })
+        Ok(Screen { kind: r.kind, width: count("width", &r.width)?, height: count("height", &r.height)?, invert: r.invert, palette: r.palette })
     }
 }
 
@@ -197,14 +265,36 @@ impl<'de> Deserialize<'de> for Rgb {
     }
 }
 
-/// The bitmap's two inks: black on the white screen, or white (to cut a
-/// road out of black water).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+/// A bitmap's ink: black on the white screen, or white (to cut a road out
+/// of black water); on a bitmap with a palette, a colour of it (the nearest
+/// to the one written).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Ink {
     #[default]
     Black,
     White,
+    Colour(Rgb),
+}
+
+impl Serialize for Ink {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Ink::Black => s.serialize_str("black"),
+            Ink::White => s.serialize_str("white"),
+            Ink::Colour(c) => s.serialize_str(&c.hex()),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Ink {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Ink, D::Error> {
+        let text = String::deserialize(d)?;
+        Ok(match text.trim().to_ascii_lowercase().as_str() {
+            "black" => Ink::Black,
+            "white" => Ink::White,
+            _ => Ink::Colour(Rgb::parse(&text).map_err(serde::de::Error::custom)?),
+        })
+    }
 }
 
 impl Ink {

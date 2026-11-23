@@ -539,7 +539,7 @@ mod tests {
 
     #[test]
     fn a_view_is_the_scene_moved_and_scaled() {
-        let wide = Screen { kind: ScreenKind::Bitmap, width: 40, height: 40, invert: false };
+        let wide = Screen { kind: ScreenKind::Bitmap, width: 40, height: 40, invert: false, palette: None };
         let small = Screen { width: 10, height: 10, ..wide };
         let at = View::at(12.0, 45.0, 3000.0, wide);
         // A black square 4 pixels wide at the scene's middle.
@@ -580,7 +580,7 @@ mod tests {
         // A scene of solid sea; seen four times farther out, the view past
         // its edge is the same sea, not paper, banded inverted (a band as
         // wide as the gap), and the bands run.
-        let wide = Screen { kind: ScreenKind::Bitmap, width: 40, height: 40, invert: false };
+        let wide = Screen { kind: ScreenKind::Bitmap, width: 40, height: 40, invert: false, palette: None };
         let at = View::at(12.0, 45.0, 3000.0, wide);
         let solid = Look::Fill(FillPaint { pattern: Some("solid".into()), ..FillPaint::default() });
         let all = square(0.0, 0.0, 40.0);
@@ -597,7 +597,7 @@ mod tests {
 
     #[test]
     fn patterns_hold_the_ground_as_it_pans_and_the_screen_as_it_zooms() {
-        let screen = Screen { kind: ScreenKind::Text, width: 60, height: 20, invert: false };
+        let screen = Screen { kind: ScreenKind::Text, width: 60, height: 20, invert: false, palette: None };
         let at = View::at(12.0, 45.0, 3000.0, screen);
         let mut recall = Recall::default();
         let first = recall.origin(&at, at.origin());
@@ -616,7 +616,7 @@ mod tests {
 
     #[test]
     fn a_name_holds_its_ground_as_the_map_zooms() {
-        let wide = Screen { kind: ScreenKind::Text, width: 180, height: 60, invert: false };
+        let wide = Screen { kind: ScreenKind::Text, width: 180, height: 60, invert: false, palette: None };
         let small = Screen { width: 60, height: 20, ..wide };
         let at = View::at(12.0, 45.0, 3000.0, wide);
         // A long road, a little crooked, from the screen's left to past its right.

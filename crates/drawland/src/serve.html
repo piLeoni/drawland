@@ -213,7 +213,10 @@ async function pump() {
     const r = await fetch(`/frame?style=${encodeURIComponent(ui.style)}&who=${WHO}&names=${ui.names}&theme=${ui.theme}&lng=${at.lng}&lat=${at.lat}&scale=${at.scale}&w=${g.w}&h=${g.h}`)
     if (!r.ok) throw new Error(await r.text())
     building = r.headers.get("X-Scene") === "building"
-    const frame = bitmap ? fromPbm(new Uint8Array(await r.arrayBuffer())) : fromRuns(await r.json(), g)
+    // A 1-bit frame is a PBM, a palette's colours a PNG, text its runs.
+    const frame = !bitmap ? fromRuns(await r.json(), g)
+      : r.headers.get("Content-Type") === "image/png" ? await fromPng(await r.blob())
+      : fromPbm(new Uint8Array(await r.arrayBuffer()))
     // The map in the frame is moved by whole cells; it is this far (units)
     // short of the view asked for, less than half a cell: drawn as it is.
     const [dx, dy] = (r.headers.get("X-Shift") || "0,0").split(",").map(Number)
@@ -234,6 +237,14 @@ async function pump() {
   // (Meanwhile the frame's terra incognita sounds: asked often, it runs.)
   if (building && !dirty) setTimeout(() => { dirty = true; pump() }, 100)
   pump()
+}
+
+// A frame in a palette's colours: drawn as it is (a theme does not flip it).
+async function fromPng(blob) {
+  const img = await createImageBitmap(blob)
+  const c = new OffscreenCanvas(img.width, img.height)
+  c.getContext("2d").drawImage(img, 0, 0)
+  return { canvas: c }
 }
 
 function fromPbm(bytes) {
