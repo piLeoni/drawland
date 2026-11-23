@@ -73,9 +73,9 @@ type Styles = Arc<Vec<Style>>;
 
 /// A view asked for, and whether its names are shown.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Ask {
-    view: View,
-    names: bool,
+pub(crate) struct Ask {
+    pub(crate) view: View,
+    pub(crate) names: bool,
 }
 
 pub fn run(drawer: &Drawer, path: &Path, place: &Place, port: u16) -> Result<(), String> {
@@ -205,7 +205,7 @@ fn name_of(path: &Path) -> String {
 
 /// The scene for `view`: the graph run at its centre and scale on a screen
 /// [`WIDE`] times its size, its tiles at the view's zoom.
-fn build(drawer: &Drawer, profile: &Profile, grammar: &Grammar, view: &View) -> Result<Scene, String> {
+pub(crate) fn build(drawer: &Drawer, profile: &Profile, grammar: &Grammar, view: &View) -> Result<Scene, String> {
     let (lng, lat) = drawland_grid::scene::geographic(view.center);
     let mut grammar = grammar.clone();
     let mut screen = view.screen;
@@ -223,7 +223,7 @@ fn build(drawer: &Drawer, profile: &Profile, grammar: &Grammar, view: &View) -> 
 /// The view far out: the graph painted on a globe round its centre, the
 /// view's own size, past the rim cleared. Each is a run of the graph, on
 /// tiles a few levels deep.
-fn globe(drawer: &Drawer, profile: &Profile, grammar: &Grammar, ask: &Ask, recall: &mut Recall) -> Result<Picture, String> {
+pub(crate) fn globe(drawer: &Drawer, profile: &Profile, grammar: &Grammar, ask: &Ask, recall: &mut Recall) -> Result<Picture, String> {
     let view = &ask.view;
     let (lng, lat) = drawland_grid::scene::geographic(view.center);
     let mut grammar = grammar.clone();

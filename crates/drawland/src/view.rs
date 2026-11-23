@@ -6,9 +6,13 @@
 //! opens the style in `$EDITOR` and draws it again when it is closed.
 //!
 //! The screen is the terminal's size (a bitmap shown in Braille, two pixels
-//! across and four down a cell); every move paints it again, from the cache
-//! once its tiles are read. A press on the interface alone lays it out again
-//! over the last map, without painting.
+//! across and four down a cell). As `drawland serve` does, the map is a
+//! scene, the graph run once for an area wider than the screen on a thread
+//! of its own; a move or a zoom paints from it in a frame's time, names held
+//! where they were, and a new scene is asked for when the view leaves it
+//! (meanwhile the sea past its edge is terra incognita). Far out, the
+//! globe is painted on that thread too, the last one shown till the next
+//! comes. The wheel zooms in upward, as a web map's does.
 
 use crate::chrome::{self, Host, Now, Style, Ui};
 use crate::{Drawer, Place, Profile};
@@ -17,8 +21,48 @@ use drawland_core::grammar::Grammar;
 use drawland_core::paint::{Screen, ScreenKind, CELL_DOTS};
 use drawland_grid::ui::{Chrome, Palette};
 use drawland_grid::{Picture, Text};
+use drawland_grid::{Recall, Scene, View};
 use std::path::Path;
+use std::sync::mpsc;
 use std::time::Instant;
+
+/// What the map's thread is asked: a scene round `view`, or its globe.
+struct Job {
+    id: u64,
+    generation: u64,
+    profile: Profile,
+    grammar: Grammar,
+    view: View,
+    globe: bool,
+    names: bool,
+}
+
+/// What it gives back.
+enum Done {
+    Scene { id: u64, generation: u64, scene: Result<Scene, String> },
+    Globe { id: u64, generation: u64, view: View, names: bool, picture: Result<Picture, String> },
+}
+
+/// The map's thread: the newest job asked, then the next; a globe's names
+/// kept from one to the next.
+fn worker(drawer: &Drawer, jobs: mpsc::Receiver<Job>, done: mpsc::Sender<Done>) {
+    let mut recall = Recall::default();
+    while let Ok(mut job) = jobs.recv() {
+        while let Ok(newer) = jobs.try_recv() {
+            job = newer;
+        }
+        let out = if job.globe {
+            let ask = crate::serve::Ask { view: job.view, names: job.names };
+            let picture = crate::serve::globe(drawer, &job.profile, &job.grammar, &ask, &mut recall);
+            Done::Globe { id: job.id, generation: job.generation, view: job.view, names: job.names, picture }
+        } else {
+            Done::Scene { id: job.id, generation: job.generation, scene: crate::serve::build(drawer, &job.profile, &job.grammar, &job.view) }
+        };
+        if done.send(out).is_err() {
+            break;
+        }
+    }
+}
 
 /// A screen profile's graph and screen, and the place it opens on
 /// `(lng, lat)`: the command line's, else the profile's.
@@ -74,92 +118,116 @@ pub fn run(drawer: &Drawer, path: &Path, place: &Place) -> Result<(), String> {
     // The style drawn now, by name: the one the menu chose once it is read.
     let mut current = name.clone();
     let mut term = terminal::Raw::enter()?;
+    let start = Instant::now();
+    std::thread::scope(|scope| -> Result<(), String> {
+        let (ask, jobs) = mpsc::channel::<Job>();
+        let (give, done) = mpsc::channel::<Done>();
+        scope.spawn(move || worker(drawer, jobs, give));
 
-    // The last map painted, and whether the next pass must paint again.
-    let mut picture: Option<Picture> = None;
-    let mut stale = true;
-    // Where the names were, so they hold still as the map zooms.
-    let mut recall = drawland_grid::Recall::default();
-    let mut error: Option<String> = None;
-    let mut ms = None;
-    // Where a drag last was, in cells.
-    let mut drag: Option<(i64, i64)> = None;
-    loop {
-        let (cols, rows) = terminal::size();
-        // The map is left of the column while it is open, so a globe is
-        // round in what is seen of it.
-        let map_cols = if ui.column {
-            let n = Now { lat, lng, scale: drawn.grammar.output.scale.0, kind: drawn.screen.kind, size: (cols, rows), ms: None, loading: false, error: None };
-            Chrome::lay(&chrome::model(&ui, &styles, &n, Host::Terminal), cols as usize, rows as usize).free as u32
-        } else {
-            cols
-        };
-        let mut s = drawn.screen;
-        (s.width, s.height) = match s.kind {
-            ScreenKind::Text => (map_cols, rows),
-            ScreenKind::Bitmap => (map_cols * CELL_DOTS.0, rows * CELL_DOTS.1),
-        };
-        drawn.grammar.output.screen = Some(s);
-        drawn.grammar.output.fit_screen()?;
-        let now = |ms, loading, error: Option<&str>| {
-            let n = Now {
-                lat,
-                lng,
-                scale: drawn.grammar.output.scale.0,
-                kind: s.kind,
-                size: (s.width, s.height),
-                ms,
-                loading,
-                error,
+        // The scene painted from, the last globe, and what was asked last.
+        let mut scene: Option<Scene> = None;
+        let mut globe: Option<(View, bool, Picture)> = None;
+        // The job on its way: its id, whether a globe, its view and names.
+        let mut asked: Option<(u64, bool, View, bool)> = None;
+        let mut next_id = 0u64;
+        // A new style, or the same edited: what was built for the old goes.
+        let mut generation = 0u64;
+        // Where the names were, so they hold still as the map moves.
+        let mut recall = Recall::default();
+        let mut error: Option<String> = None;
+        let mut ms = None;
+        // Where a drag last was, in cells.
+        let mut drag: Option<(i64, i64)> = None;
+        loop {
+            // What the map's thread finished.
+            for d in done.try_iter() {
+                let (id, gen) = match &d {
+                    Done::Scene { id, generation, .. } | Done::Globe { id, generation, .. } => (*id, *generation),
+                };
+                if asked.is_some_and(|a| a.0 == id) {
+                    asked = None;
+                }
+                if gen != generation {
+                    continue;
+                }
+                match d {
+                    Done::Scene { scene: Ok(s), .. } => {
+                        scene = Some(s);
+                        error = None;
+                    }
+                    Done::Globe { view, names, picture: Ok(p), .. } => {
+                        globe = Some((view, names, p));
+                        error = None;
+                    }
+                    Done::Scene { scene: Err(e), .. } | Done::Globe { picture: Err(e), .. } => error = Some(e),
+                }
+            }
+            let (cols, rows) = terminal::size();
+            // The map is left of the column while it is open, so a globe is
+            // round in what is seen of it.
+            let map_cols = if ui.column {
+                let n = Now { lat, lng, scale: drawn.grammar.output.scale.0, kind: drawn.screen.kind, size: (cols, rows), ms: None, loading: false, error: None };
+                Chrome::lay(&chrome::model(&ui, &styles, &n, Host::Terminal), cols as usize, rows as usize).free as u32
+            } else {
+                cols
             };
-            chrome::model(&ui, &styles, &n, Host::Terminal)
-        };
-        let palette = Palette::named(&ui.theme);
-        let show = |picture: &Option<Picture>, model: &drawland_grid::ui::Model| {
-            let mut text = match picture {
+            let mut s = drawn.screen;
+            (s.width, s.height) = match s.kind {
+                ScreenKind::Text => (map_cols, rows),
+                ScreenKind::Bitmap => (map_cols * CELL_DOTS.0, rows * CELL_DOTS.1),
+            };
+            drawn.grammar.output.screen = Some(s);
+            drawn.grammar.output.fit_screen()?;
+            let view = View::at(lng, lat, drawn.grammar.output.scale.0, s);
+
+            // The map now: a globe far out (the last painted till this one
+            // comes), else a frame of the scene (a new one asked for when
+            // the view leaves it).
+            let t = Instant::now();
+            let far = crate::globe::far_view(&view);
+            let mut send = |globe_job: bool, asked: &mut Option<(u64, bool, View, bool)>| {
+                next_id += 1;
+                let _ = ask.send(Job { id: next_id, generation, profile: drawn.profile.clone(), grammar: drawn.grammar.clone(), view, globe: globe_job, names: ui.names });
+                *asked = Some((next_id, globe_job, view, ui.names));
+            };
+            let picture: Option<Picture> = if far {
+                let here = globe.as_ref().is_some_and(|(v, n, _)| *v == view && *n == ui.names);
+                if !here && !asked.is_some_and(|a| a.1 && a.2 == view && a.3 == ui.names) {
+                    send(true, &mut asked);
+                }
+                globe.as_ref().map(|(_, _, p)| p.clone())
+            } else {
+                if !scene.as_ref().is_some_and(|sc| sc.covers(&view)) && !asked.is_some_and(|a| !a.1 && a.2 == view) {
+                    send(false, &mut asked);
+                }
+                scene.as_ref().map(|sc| sc.render_recalling(&view, &mut recall, start.elapsed().as_secs_f64(), ui.names).0)
+            };
+            if picture.is_some() {
+                ms = Some(t.elapsed().as_millis() as u64);
+            }
+
+            let palette = Palette::named(&ui.theme);
+            let model = {
+                let n = Now { lat, lng, scale: drawn.grammar.output.scale.0, kind: s.kind, size: (s.width, s.height), ms, loading: asked.is_some(), error: error.as_deref() };
+                chrome::model(&ui, &styles, &n, Host::Terminal)
+            };
+            let mut text = match &picture {
                 Some(Picture::Text(t)) => t.placed_in(cols as usize, rows as usize),
                 Some(Picture::Bitmap(b)) => b.braille().placed_in(cols as usize, rows as usize),
                 None => Text::new(cols as usize, rows as usize),
             };
-            let chrome = Chrome::lay(model, text.width, text.height);
-            text.overlay(&chrome, &palette);
-            (text.ansi(), chrome)
-        };
-        if stale {
-            let (ansi, _) = show(&picture, &now(None, true, None));
-            term.frame(&ansi);
-            let t = Instant::now();
-            // Far out, a globe round the centre (`crate::globe`).
-            let far = crate::globe::far(drawn.grammar.output.scale.0, s.size());
-            let mut grammar = drawn.grammar.clone();
-            if far {
-                crate::globe::make(&mut grammar);
-            }
-            let place = Place::at(lat, lng);
-            let painted = if far {
-                drawer.paint_globe(&grammar, &place, drawn.profile.dir(), &(), crate::globe::radius(grammar.output.scale.0), ui.names, &mut recall)
-            } else {
-                drawer.paint_recalling(&grammar, &place, drawn.profile.dir(), &(), &mut recall, ui.names)
-            };
-            match painted {
-                Ok(p) => {
-                    picture = Some(p.picture);
-                    error = None;
-                    ms = Some(t.elapsed().as_millis() as u64);
-                }
-                Err(e) => error = Some(e),
-            }
-            stale = false;
-        }
-        let (ansi, laid) = show(&picture, &now(ms, false, error.as_deref()));
-        term.frame(&ansi);
-        // The column holds its scroll to what it has.
-        ui.scroll = laid.scroll;
+            let laid = Chrome::lay(&model, text.width, text.height);
+            text.overlay(&laid, &palette);
+            term.frame(&text.ansi());
+            // The column holds its scroll to what it has.
+            ui.scroll = laid.scroll;
 
-        // What the keys and the mouse ask, gathered while the last paint was under way.
+        // What the keys and the mouse ask: at once while a scene or a
+        // globe is on its way (the sea past the scene's edge runs), else
+        // waiting for them.
         let (mut across, mut down, mut zoom) = (0.0f64, 0.0f64, 0.0f64);
         let mut again = false;
-        for event in term.events() {
+        for event in term.events_within(if asked.is_some() { 100 } else { -1 }) {
             use terminal::Event::*;
             let mut action: Option<String> = None;
             match event {
@@ -196,7 +264,8 @@ pub fn run(drawer: &Drawer, path: &Path, place: &Place) -> Result<(), String> {
                 Release => drag = None,
                 // Over the column the wheel scrolls it; over the map, zooms.
                 Wheel(n, x) if ui.column && x as usize >= laid.free => action = Some(format!("scroll:{}", -n * 3)),
-                Wheel(n, _) => zoom -= n as f64 * 0.5,
+                // Up zooms in, as a web map does.
+                Wheel(n, _) => zoom += n as f64 * 0.5,
             }
             let Some(action) = action else { continue };
             if ui.act(&action) {
@@ -243,17 +312,21 @@ pub fn run(drawer: &Drawer, path: &Path, place: &Place) -> Result<(), String> {
             if let Some((x, y)) = frame.to_world(w / 2.0 + across * mx, h / 2.0 + down * my) {
                 (lng, lat) = (((x + 540.0) % 360.0) - 180.0, y.clamp(-85.0, 85.0));
             }
-            stale = true;
         }
         if zoom != 0.0 {
             let s = drawn.grammar.output.scale.0 * 2f64.powf(-zoom);
             // From ten centimetres a unit to the whole globe on the screen.
             let units = (drawn.grammar.output.width.0, drawn.grammar.output.height.0);
             drawn.grammar.output.scale.0 = crate::globe::clamp(s, units);
-            stale = true;
         }
-        stale |= again;
-    }
+            if again {
+                generation += 1;
+                scene = None;
+                globe = None;
+                asked = None;
+            }
+        }
+    })
 }
 
 /// Draw `style` from now on, at the same place and the same ground a cell.
@@ -371,9 +444,11 @@ mod terminal {
 
         /// What came in: one thing waited for, then whatever else is already
         /// there, so a run of moves is painted once.
-        pub fn events(&self) -> Vec<Event> {
+        /// The events in, waiting no more than `wait` ms for the first
+        /// (−1: as long as it takes); none when none came.
+        pub fn events_within(&self, wait: i32) -> Vec<Event> {
             let mut events = Vec::new();
-            let mut wait = -1;
+            let mut wait = wait;
             while let Some(bytes) = read(wait) {
                 wait = 0;
                 parse(&bytes, &mut events);
@@ -507,7 +582,7 @@ mod terminal {
         }
         pub fn suspend(&mut self) {}
         pub fn frame(&self, _: &str) {}
-        pub fn events(&self) -> Vec<Event> {
+        pub fn events_within(&self, _wait: i32) -> Vec<Event> {
             vec![Event::Quit]
         }
     }
