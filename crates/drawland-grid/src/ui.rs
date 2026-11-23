@@ -124,6 +124,9 @@ pub struct Model {
     pub status: Vec<String>,
     /// Keys and what they do, at the status line's right.
     pub keys: Vec<(String, String)>,
+    /// Rows the bar takes: one, or two on a bitmap, where its words sit in
+    /// the middle of them (a bitmap can, a terminal cannot split a row).
+    pub bar_rows: usize,
 }
 
 /// A place to press: cells `x..x + w`, `y..y + h`.
@@ -151,6 +154,8 @@ pub struct Chrome {
     pub scroll: usize,
     /// The column's cards, in cells, as they show.
     pub cards: Vec<Card>,
+    /// Rows the bar takes; what is under it starts here.
+    pub top: usize,
 }
 
 /// A card on the column's ground, in cells; cut by the view's edge at its
@@ -181,17 +186,22 @@ fn column_width(width: usize) -> usize {
 impl Chrome {
     /// `model` laid out on `width` × `height` cells.
     pub fn lay(model: &Model, width: usize, height: usize) -> Chrome {
-        let mut c = Chrome { width, height, cells: vec![None; width * height], zones: Vec::new(), free: width, scroll: 0, cards: Vec::new() };
+        let top = model.bar_rows.clamp(1, 2).min(height.saturating_sub(2).max(1));
+        let mut c = Chrome { width, height, cells: vec![None; width * height], zones: Vec::new(), free: width, scroll: 0, cards: Vec::new(), top };
         if width == 0 || height == 0 {
             return c;
         }
         c.bar(model);
+        // The bar's places to press are as tall as the bar.
+        for z in c.zones.iter_mut().filter(|z| z.y == 0) {
+            z.h = top;
+        }
         if height >= 3 {
             c.status(model);
         }
         match &model.column {
-            Some(lines) if height >= 4 => c.column(lines, model.scroll),
-            _ if height >= 5 => c.tools(&model.tools),
+            Some(lines) if height >= top + 3 => c.column(lines, model.scroll),
+            _ if height >= top + 4 => c.tools(&model.tools),
             _ => {}
         }
         if let Some(open) = &model.open {
@@ -256,39 +266,40 @@ impl Chrome {
 
     fn bar(&mut self, model: &Model) {
         let w = self.width;
-        self.fill(0, 0, w, 1, Role::Bar);
+        self.fill(0, 0, w, self.top, Role::Bar);
+        // A cell of room at each end, two between the bar's things.
+        const GAP: usize = 2;
+        let room = w.saturating_sub(2);
         let width = |s: &str| s.chars().count() + 2;
         let menu_width = |m: &Menu, short: bool| if short || m.title.is_empty() { width(if short { &m.short } else { &m.label }) } else { width(&m.label) + m.title.chars().count() + 1 };
-        let brand = if model.brand.is_empty() { 0 } else { width(&model.brand) + 1 };
-        let links: usize = model.links.iter().map(|b| width(&b.label) + 1).sum();
-        let right: usize = model.right.iter().map(|b| width(&b.label) + 1).sum();
-        let menus = |short: bool| -> usize { model.menus.iter().map(|m| menu_width(m, short) + 1).sum::<usize>() + 2 };
-        let short = brand + links + menus(false) + right > w;
+        let brand = if model.brand.is_empty() { 0 } else { width(&model.brand) + GAP };
+        let links: usize = model.links.iter().map(|b| width(&b.label) + GAP).sum();
+        let right: usize = model.right.iter().map(|b| width(&b.label) + GAP).sum();
+        let menus = |short: bool| -> usize { model.menus.iter().map(|m| menu_width(m, short) + GAP).sum::<usize>() + 1 + GAP };
+        let short = brand + links + menus(false) + right > room;
         // On a narrow bar the menus stay, short; the outward links go
         // first, then the page's links, then the brand.
-        let fits = |b: bool, l: bool, r: bool| b as usize * brand + l as usize * links + menus(true) + r as usize * right <= w;
+        let fits = |b: bool, l: bool, r: bool| b as usize * brand + l as usize * links + menus(true) + r as usize * right <= room;
         let (show_brand, show_links, show_right) =
             [(true, true, true), (true, true, false), (true, false, false), (false, false, false)].into_iter().find(|&(b, l, r)| fits(b, l, r)).unwrap_or((false, false, false));
-        let mut x = 0;
+        let mut x = 1;
         if brand > 0 && show_brand {
-            x += self.write(x, 0, &format!(" {} ", model.brand), Role::Brand, w) + 1;
-        } else {
-            x = 1;
+            x += self.write(x, 0, &format!(" {} ", model.brand), Role::Brand, w) + GAP;
         }
         if show_links {
             for b in &model.links {
-                x += self.button(x, 0, b, Role::Bar, w) + 1;
+                x += self.button(x, 0, b, Role::Bar, w) + GAP;
             }
         }
         let (left, right_menus): (Vec<&Menu>, Vec<&Menu>) = model.menus.iter().partition(|m| !m.right);
         if !left.is_empty() {
-            x += self.write(x, 0, "│", Role::Rule, w) + 1;
+            x += self.write(x, 0, "│", Role::Rule, w) + GAP;
         }
         for m in left {
-            x += self.menu_label(x, m, short, model.open.as_deref() == Some(&m.id), w) + 1;
+            x += self.menu_label(x, m, short, model.open.as_deref() == Some(&m.id), w) + GAP;
         }
         // The right, from the edge in.
-        let mut rx = w;
+        let mut rx = w - 1;
         for b in model.right.iter().rev().filter(|_| show_right) {
             let n = width(&b.label);
             if rx < x + n {
@@ -296,7 +307,7 @@ impl Chrome {
             }
             rx -= n;
             self.button(rx, 0, b, Role::Bar, w);
-            rx = rx.saturating_sub(1);
+            rx = rx.saturating_sub(GAP);
         }
         for m in right_menus.iter().rev() {
             let n = menu_width(m, short);
@@ -305,7 +316,7 @@ impl Chrome {
             }
             rx -= n;
             self.menu_label(rx, m, short, model.open.as_deref() == Some(&m.id), w);
-            rx = rx.saturating_sub(1);
+            rx = rx.saturating_sub(GAP);
         }
     }
 
@@ -339,15 +350,16 @@ impl Chrome {
         let w = (inner + 2).min(self.width);
         let label = self.zones.iter().find(|z| z.y == 0 && z.action == format!("open:{}", m.id)).map(|z| z.w).unwrap_or(0);
         let x = if m.right { (at + label).saturating_sub(w).min(self.width - w) } else { at.min(self.width - w) };
-        let h = (m.options.len() + 2).min(self.height.saturating_sub(1));
+        let top = self.top;
+        let h = (m.options.len() + 2).min(self.height.saturating_sub(top));
         if h < 3 {
             return;
         }
-        self.border(x, 1, w, h);
+        self.border(x, top, w, h);
         // A press anywhere on the menu is the menu's, not the map's.
-        self.zone(x, 1, w, h, "none");
+        self.zone(x, top, w, h, "none");
         for (i, o) in m.options.iter().enumerate().take(h - 2) {
-            let y = 2 + i;
+            let y = top + 1 + i;
             let role = if o.on { Role::On } else { Role::Panel };
             self.fill(x + 1, y, w - 2, 1, role);
             self.write(x + 1, y, if o.on { " • " } else { "   " }, role, x + w - 1);
@@ -407,11 +419,8 @@ impl Chrome {
         let x0 = self.width - cw;
         // A sheet over the whole screen leaves the map whole under it.
         self.free = if x0 == 0 { self.width } else { x0 };
-        let (top, bottom) = (1, self.height - 1);
+        let (top, bottom) = (self.top, self.height - 1);
         self.fill(x0, top, cw, bottom - top, Role::Ground);
-        for y in top..bottom {
-            self.put(x0, y, '│', Role::Rule);
-        }
         self.zone(x0, top, cw, bottom - top, "none");
         // The header, fixed: what it is, and × to close it.
         self.fill(x0 + 1, top, cw - 1, 1, Role::Panel);
@@ -444,25 +453,43 @@ impl Chrome {
                 self.cards.push(Card { x: c.x, y: view_top + a, w: c.w, h: b - a, open_top: c0 < 0, open_bottom: c1 as usize > view });
             }
         }
-        // The scrollbar: a track at the edge, the thumb where the view is;
-        // a press above or below it turns a page.
+        // The scrollbar: a thin thumb at the edge where the view is, on the
+        // column's own ground; a press above or below it turns a page.
         if most > 0 && view > 2 {
             let x = self.width - 1;
             let thumb = (view * view / sheet.height).max(1);
             let at = (self.scroll * (view - thumb)).div_ceil(most.max(1)).min(view - thumb);
-            for i in 0..view {
-                let on = (at..at + thumb).contains(&i);
-                self.put(x, view_top + i, if on { '█' } else { '│' }, if on { Role::Dim } else { Role::Ground });
+            for i in at..at + thumb {
+                self.put(x, view_top + i, '┃', Role::Rule);
             }
             self.zone(x, view_top, 1, at, &format!("scroll:-{view}"));
             self.zone(x, view_top + at + thumb, 1, view - at - thumb, &format!("scroll:{view}"));
         }
+        // Beside the column, its tab to slide it out (a sheet over the
+        // whole screen has its × alone).
+        if x0 > 0 {
+            self.tab(x0, ">");
+        }
+    }
+
+    /// A tab on an edge, halfway down under the bar, that slides the column
+    /// in or out: `>` on the column's edge, `<` on the screen's.
+    fn tab(&mut self, right: usize, label: &str) {
+        if right < 3 || self.height < self.top + 6 {
+            return;
+        }
+        // A box three cells square, the arrow in its middle, on paper: it
+        // stands out of any map under it, as the tools' box does.
+        let (x, y) = (right - 3, self.top + (self.height - 1 - self.top) / 2);
+        self.border(x, y - 1, 3, 3);
+        self.put(x + 1, y, label.chars().next().unwrap_or('>'), Role::Panel);
+        self.zone(x, y - 1, 3, 3, "column");
     }
 
     /// The column's sections as cards, laid out on a sheet as tall as they
     /// need, `x0` the column's left.
     fn sheet(lines: &[Line], width: usize, x0: usize) -> Chrome {
-        let mut s = Chrome { width, height: 2000, cells: vec![None; width * 2000], zones: Vec::new(), free: width, scroll: 0, cards: Vec::new() };
+        let mut s = Chrome { width, height: 2000, cells: vec![None; width * 2000], zones: Vec::new(), free: width, scroll: 0, cards: Vec::new(), top: 0 };
         // A card a cell in from the column's sides, its text two cells further.
         let (card_x, card_w) = (x0 + 2, width.saturating_sub(x0 + 4));
         let (left, end) = (card_x + 2, card_x + card_w - 2);
@@ -535,8 +562,10 @@ impl Chrome {
         s
     }
 
-    /// The tools, in a box top right, while the column is closed.
+    /// The tools, in a box top right, while the column is closed, and the
+    /// column's tab on the screen's edge to slide it in.
     fn tools(&mut self, tools: &[Button]) {
+        self.tab(self.width, "<");
         if tools.is_empty() {
             return;
         }
@@ -545,16 +574,16 @@ impl Chrome {
         if w + 2 > self.width {
             return;
         }
-        let x0 = self.width - w - 1;
-        self.border(x0, 1, w, 3);
-        self.zone(x0, 1, w, 3, "none");
+        let (x0, y0) = (self.width - w - 1, self.top);
+        self.border(x0, y0, w, 3);
+        self.zone(x0, y0, w, 3, "none");
         let mut x = x0 + 1;
         for (i, b) in tools.iter().enumerate() {
             if i > 0 {
-                self.put(x, 2, '│', Role::Rule);
+                self.put(x, y0 + 1, '│', Role::Rule);
                 x += 1;
             }
-            x += self.button(x, 2, b, Role::Panel, x0 + w - 1);
+            x += self.button(x, y0 + 1, b, Role::Panel, x0 + w - 1);
         }
     }
 
@@ -673,12 +702,23 @@ impl<'a> Pixels<'a> {
     pub fn at(&self, px: usize, py: usize) -> Option<bool> {
         let (fw, fh) = (self.font.width, self.font.height);
         let c = self.chrome;
-        let (cx, cy) = ((px / fw).min(c.width.saturating_sub(1)), (py / fh).min(c.height.saturating_sub(1)));
+        let (cx, row) = ((px / fw).min(c.width.saturating_sub(1)), (py / fh).min(c.height.saturating_sub(1)));
+        // The bar is `top` rows of one band, its words in the middle of it:
+        // each of its pixels is its first row's cell, moved down.
+        let band = c.top.max(1) * fh;
+        let in_bar = py < band && c.height > 1;
+        let (cy, y) = if in_bar {
+            (0, (py as isize - ((band - fh) / 2) as isize).clamp(-1, fh as isize))
+        } else {
+            (row, (py - row * fh) as isize)
+        };
         let (ch, role) = c.cell(cx, cy)?;
-        let (x, y) = (px - cx * fw, py - cy * fh);
-        let ink = glyph(self.font, ch, x, y);
+        let x = px - cx * fw;
+        let on_row = (0..fh as isize).contains(&y);
+        let ink = on_row && glyph(self.font, ch, x, y as usize);
+        let y = y.clamp(0, fh as isize - 1) as usize;
         // The bar's rule under it and the status line's over it.
-        let edge = (cy == 0 && py == fh - 1 && c.height > 1) || (cy + 1 == c.height && cy > 0 && py == cy * fh);
+        let edge = (in_bar && py + 1 == band) || (cy + 1 == c.height && cy > 0 && py == cy * fh);
         if let Some(black) = self.card_edge(px, py) {
             return Some(black);
         }
@@ -691,7 +731,7 @@ impl<'a> Pixels<'a> {
             // reaches it and its corners rounded; the chosen one inverse.
             Role::Button | Role::Seam if cy > 0 => ink || self.frame(cx, cy, x, y),
             // A key's letter is underlined, broken where a tail reaches it.
-            Role::Accent => ink || (y + 1 == fh && !self.tail(ch, x)) || edge,
+            Role::Accent => ink || (on_row && y + 1 == fh && !self.tail(ch, x)) || edge,
             // One bit has no grey: quieter words are inked like the rest (a
             // dither of a 6 × 12 glyph cannot be read).
             _ => ink || edge,
@@ -772,6 +812,8 @@ fn glyph(font: &Font, ch: char, x: usize, y: usize) -> bool {
             ((fx - cx).abs() - (fy - cy).abs()).abs() < 0.6 && (fx - cx).abs() <= r
         }
         '█' if !font.has(ch) => true,
+        // A scrollbar's thumb: a line two pixels wide down the cell.
+        '┃' if !font.has(ch) => (fx - w / 2.0).abs() < 1.0,
         '·' if !font.has(ch) => (fx - w / 2.0).abs() < 0.6 && (fy - h * 0.5).abs() < 0.6,
         '•' if !font.has(ch) => (fx - w / 2.0).hypot((fy - h * 0.55) * 1.0) <= w * 0.28,
         '↗' if !font.has(ch) => {
@@ -815,6 +857,7 @@ mod tests {
             tools: vec![Button::new("+", "zoom:1"), Button::new("−", "zoom:-1"), Button::new("≡", "column")],
             status: vec!["45.43750, 12.33580".into(), "8 m a character".into()],
             keys: vec![("s".into(), "style".into()), ("p".into(), "panel".into())],
+            bar_rows: 1,
         }
     }
 
@@ -832,10 +875,12 @@ mod tests {
     fn the_bar_holds_links_left_menus_and_github_right() {
         let c = Chrome::lay(&model(), 80, 24);
         let bar = row(&c, 0);
-        assert!(bar.starts_with(" draw.land   map   docs  │  style terminal ▾ "), "{bar}");
-        assert!(bar.trim_end().ends_with("theme ink ▾   GitHub ↗"), "{bar}");
-        assert_eq!(c.cell(0, 0), Some((' ', Role::Brand)));
-        assert_eq!(c.cell(12, 0), Some((' ', Role::On)), "the page shown is inverse");
+        // A cell of room at each end, two between things.
+        assert!(bar.starts_with("  draw.land    map    docs   │   style terminal ▾ "), "{bar}");
+        assert!(bar.trim_end().ends_with("theme ink ▾    GitHub ↗"), "{bar}");
+        assert_eq!(c.cell(0, 0), Some((' ', Role::Bar)));
+        assert_eq!(c.cell(1, 0), Some((' ', Role::Brand)));
+        assert_eq!(c.cell(col(&c, 0, "map") - 1, 0), Some((' ', Role::On)), "the page shown is inverse");
         assert_eq!(c.cell(col(&c, 0, "style"), 0), Some(('s', Role::Accent)), "a menu's key in the accent");
         assert_eq!(c.hit(col(&c, 0, "docs"), 0), Some("link:/docs"));
         let status = row(&c, 23);
@@ -863,14 +908,19 @@ mod tests {
         m.column = Some(vec![Line::Head("screen".into()), Line::Row(vec![Button::new("10", "size:10"), Button::new("12", "size:12").on(true)])]);
         let c = Chrome::lay(&m, 90, 30);
         let x0 = 90 - column_width(90);
-        assert_eq!(c.cell(x0, 5), Some(('│', Role::Rule)));
+        assert_eq!(c.cell(x0, 5), Some((' ', Role::Ground)), "no line beside the column");
+        // Its tab, on its edge halfway down, slides it out.
+        let mid = 1 + (30 - 1 - 1) / 2;
+        assert_eq!(c.cell(x0 - 2, mid), Some(('>', Role::Panel)));
+        assert_eq!(c.cell(x0 - 3, mid - 1), Some(('┌', Role::Rule)), "in a box");
+        assert_eq!(c.hit(x0 - 2, mid + 1), Some("column"));
         assert_eq!(c.cards.len(), 1, "the section a card");
         assert!(row(&c, 1).contains("settings") && row(&c, 1).contains(" × "), "{}", row(&c, 1));
         assert_eq!(c.hit(89 - 2, 1), Some("column"), "× closes it");
         assert!(row(&c, 4).contains("SCREEN ──"), "{}", row(&c, 4));
         assert!(row(&c, 5).contains(" 10 │ 12 "), "one segmented control: {}", row(&c, 5));
         assert_eq!(c.cell(col(&c, 5, "│ 12"), 5), Some(('│', Role::Seam)));
-        assert!(c.zones.iter().all(|z| z.action != "column" || z.y == 1), "no floating tools");
+        assert!(c.zones.iter().all(|z| z.action != "zoom:1"), "no floating tools");
         assert_eq!(c.hit(x0 + 5, 5), Some("size:10"));
     }
 
@@ -902,7 +952,8 @@ mod tests {
         assert!(c.scroll > 0 && c.scroll < 10_000, "held: {}", c.scroll);
         assert!((0..20).any(|y| row(&c, y).contains("PART 11")), "the end in view");
         assert!(!(0..20).any(|y| row(&c, y).contains("PART 0 ")), "the start scrolled off");
-        assert_eq!(c.cell(89, 18).map(|(_, r)| r), Some(Role::Dim), "the thumb at the bottom");
+        assert_eq!(c.cell(89, 18), Some(('┃', Role::Rule)), "the thumb, a thin line, at the bottom");
+        assert_eq!(c.cell(89, 4).map(|(ch, _)| ch), Some(' '), "no track drawn");
         // A press on the track above the thumb turns a page back.
         assert!(c.hit(89, 4).is_some_and(|a| a.starts_with("scroll:-")));
         // A card cut by the view's top is open there.
@@ -924,7 +975,35 @@ mod tests {
         assert_eq!(p.at(150, 11), Some(true), "the rule under the bar");
         assert_eq!(p.at(100, 5 * 12), None, "the map");
         // The site's name and the page shown are inverse: their padding is ink.
-        assert_eq!(p.at(2, 5), Some(true));
-        assert_eq!(p.at(12 * 6 + 2, 5), Some(true));
+        assert_eq!(p.at(8, 5), Some(true));
+        assert_eq!(p.at((col(&c, 0, "map") - 1) * 6 + 2, 5), Some(true));
+    }
+
+    #[test]
+    fn a_bitmap_bar_two_rows_tall_has_its_words_in_the_middle() {
+        let mut m = model();
+        m.bar_rows = 2;
+        let c = Chrome::lay(&m, 80, 20);
+        let font = crate::font::font("spleen-6x12").unwrap();
+        let p = Pixels::new(&c, font);
+        assert_eq!(c.top, 2);
+        assert_eq!(p.at(150, 23), Some(true), "the rule under both rows");
+        assert_eq!(p.at(150, 11), Some(false), "no rule between them");
+        // The brand's inverse box runs the bar's height; its letters sit six
+        // pixels down, in the middle of the 24.
+        assert!((0..24).all(|y| p.at(1 * 6, y) == Some(true)), "the brand's box, all the way down");
+        let ink_rows: Vec<usize> = (0..24).filter(|&y| (6..60).any(|x| p.at(x, y) == Some(false))).collect();
+        assert!(ink_rows.first().is_some_and(|&y| y >= 6) && ink_rows.last().is_some_and(|&y| y < 18), "{ink_rows:?}");
+        // A press on either row of the bar is the bar's; the tools are below it.
+        assert_eq!(c.hit(col(&c, 0, "docs"), 1), Some("link:/docs"));
+        assert!(row(&c, 2).contains('┌'), "the tools' box under the bar: {}", row(&c, 2));
+    }
+
+    #[test]
+    fn a_closed_column_has_its_tab_on_the_screen_edge() {
+        let c = Chrome::lay(&model(), 80, 24);
+        let mid = 1 + (24 - 1 - 1) / 2;
+        assert_eq!(c.cell(78, mid), Some(('<', Role::Panel)));
+        assert_eq!(c.hit(77, mid - 1), Some("column"));
     }
 }

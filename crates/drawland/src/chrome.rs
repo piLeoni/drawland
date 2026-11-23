@@ -23,8 +23,9 @@ pub struct Ui {
     pub style: String,
     /// A page's size: a text cell's font px, a bitmap pixel's device px.
     pub size: Option<u32>,
-    /// A page shows the profile's own screen size, not the window's.
-    pub fit_screen: bool,
+    /// The sizes the page's window allows (empty: all): those that leave
+    /// room for the map and the column beside it.
+    pub sizes: Vec<u32>,
     /// On a globe, names run on past the rim instead of being cut by it.
     pub names_past_rim: bool,
     /// The rows the column is scrolled by.
@@ -32,6 +33,16 @@ pub struct Ui {
 }
 
 impl Ui {
+    /// The size the page is at: the one asked for, or the largest the window
+    /// allows under it (the smallest allowed when none is under it).
+    pub fn size_in(&self, bitmap: bool) -> u32 {
+        let want = self.size.unwrap_or(if bitmap { 1 } else { 14 });
+        if self.sizes.is_empty() || self.sizes.contains(&want) {
+            return want;
+        }
+        self.sizes.iter().copied().filter(|&s| s <= want).max().or_else(|| self.sizes.iter().copied().min()).unwrap_or(want)
+    }
+
     pub fn new(style: &str, kind: ScreenKind) -> Ui {
         Ui {
             open: None,
@@ -39,7 +50,7 @@ impl Ui {
             theme: if kind == ScreenKind::Bitmap { "paper" } else { "ink" }.into(),
             style: style.into(),
             size: None,
-            fit_screen: false,
+            sizes: Vec::new(),
             names_past_rim: false,
             scroll: 0,
         }
@@ -57,7 +68,6 @@ impl Ui {
             "theme" => self.theme = arg.into(),
             "style" => self.style = arg.into(),
             "size" => self.size = arg.parse().ok(),
-            "fit" => self.fit_screen = arg == "screen",
             "rim" => self.names_past_rim = arg == "over",
             // Relative, rows: held to what the column has when it is laid out.
             "scroll" => self.scroll = self.scroll.saturating_add_signed(arg.parse().unwrap_or(0)),
@@ -149,8 +159,6 @@ pub struct Now<'a> {
     pub kind: ScreenKind,
     /// Units across and down.
     pub size: (u32, u32),
-    /// The profile's own screen, across and down.
-    pub screen: (u32, u32),
     /// The last frame's time, ms, and whether a wider scene is coming.
     pub ms: Option<u64>,
     pub loading: bool,
@@ -186,10 +194,14 @@ pub fn model(ui: &Ui, styles: &[Style], now: &Now, host: Host) -> Model {
         options: styles.iter().map(|s| Button::new(&s.name, format!("style:{}", s.name)).on(s.name == ui.style)).collect(),
         right: false,
     }];
-    let sizes = if bitmap { PIXEL_SIZES } else { TEXT_SIZES };
+    // The sizes on offer: those the window allows, and the size the page is
+    // at, the largest of them under the one asked for.
+    let all = if bitmap { PIXEL_SIZES } else { TEXT_SIZES };
+    let sizes: Vec<u32> = all.iter().copied().filter(|s| ui.sizes.is_empty() || ui.sizes.contains(s)).collect();
+    let sizes: &[u32] = if sizes.is_empty() { &all[..1] } else { &sizes };
     let size_label = |s: u32| if bitmap { format!("×{s}") } else { format!("{s}px") };
     if host == Host::Page {
-        let size = ui.size.unwrap_or(if bitmap { 1 } else { 14 });
+        let size = ui.size_in(bitmap);
         menus.push(Menu {
             id: "size".into(),
             title: if bitmap { "pixel" } else { "font" }.into(),
@@ -256,17 +268,10 @@ pub fn model(ui: &Ui, styles: &[Style], now: &Now, host: Host) -> Model {
         ]));
         lines.push(Line::Blank);
         if host == Host::Page {
-            let size = ui.size.unwrap_or(if bitmap { 1 } else { 14 });
+            let size = ui.size_in(bitmap);
             lines.push(Line::Head(if bitmap { "pixel" } else { "font" }.into()));
             lines.push(Line::Blank);
             lines.push(Line::Row(sizes.iter().map(|&s| Button::new(size_label(s), format!("size:{s}")).on(s == size)).collect()));
-            lines.push(Line::Blank);
-            lines.push(Line::Head("screen".into()));
-            lines.push(Line::Blank);
-            lines.push(Line::Row(vec![
-                Button::new("window", "fit:window").on(!ui.fit_screen),
-                Button::new(format!("{}×{}", now.screen.0, now.screen.1), "fit:screen").on(ui.fit_screen),
-            ]));
             lines.push(Line::Blank);
         }
         lines.push(Line::Head("keys".into()));
@@ -288,9 +293,13 @@ pub fn model(ui: &Ui, styles: &[Style], now: &Now, host: Host) -> Model {
         open: ui.open.clone(),
         column,
         scroll: ui.scroll,
-        tools: vec![Button::new("+", "zoom:1"), Button::new("−", "zoom:-1"), Button::new("≡", "column")],
+        // The column has its tab on the screen's edge.
+        tools: vec![Button::new("+", "zoom:1"), Button::new("−", "zoom:-1")],
         status,
         keys,
+        // A bitmap page's bar is two rows, its words in the middle; a
+        // terminal's row cannot be split.
+        bar_rows: if bitmap && host == Host::Page { 2 } else { 1 },
     }
 }
 

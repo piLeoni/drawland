@@ -89,7 +89,7 @@ pub fn run(drawer: &Drawer, path: &Path, place: &Place) -> Result<(), String> {
         // The map is left of the column while it is open, so a globe is
         // round in what is seen of it.
         let map_cols = if ui.column {
-            let n = Now { lat, lng, scale: drawn.grammar.output.scale.0, kind: drawn.screen.kind, size: (cols, rows), screen: (drawn.screen.width, drawn.screen.height), ms: None, loading: false, error: None };
+            let n = Now { lat, lng, scale: drawn.grammar.output.scale.0, kind: drawn.screen.kind, size: (cols, rows), ms: None, loading: false, error: None };
             Chrome::lay(&chrome::model(&ui, &styles, &n, Host::Terminal), cols as usize, rows as usize).free as u32
         } else {
             cols
@@ -108,7 +108,6 @@ pub fn run(drawer: &Drawer, path: &Path, place: &Place) -> Result<(), String> {
                 scale: drawn.grammar.output.scale.0,
                 kind: s.kind,
                 size: (s.width, s.height),
-                screen: (drawn.screen.width, drawn.screen.height),
                 ms,
                 loading,
                 error,

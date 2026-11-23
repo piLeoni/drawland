@@ -407,7 +407,7 @@ fn globe_frame(style: &Style, i: usize, want: &mpsc::Sender<(usize, Ask)>, ask: 
 }
 
 /// The interface for the page's state (`open`, `column`, `theme`, `size`,
-/// `fit`) and its map now (`lat`, `lng`, `scale`, `w`, `h`, `ms`,
+/// the window `vw` × `vh` CSS px at `dpr`) and its map now (`lat`, `lng`, `scale`, `w`, `h`, `ms`,
 /// `loading`, `error`), on a grid `w` × `h` units.
 fn chrome(styles: &Styles, q: &Query) -> Result<Reply, String> {
     let (_, style) = q.style(styles)?;
@@ -420,7 +420,11 @@ fn chrome(styles: &Styles, q: &Query) -> Result<Reply, String> {
         ui.theme = t;
     }
     ui.size = q.get("size").and_then(|s| s.parse().ok());
-    ui.fit_screen = q.get("fit").as_deref() == Some("screen");
+    // The window, CSS px, and its device pixels to one: which sizes leave
+    // room for the map and the column beside it.
+    if let (Ok(vw), Ok(vh)) = (q.number("vw"), q.number("vh")) {
+        ui.sizes = sizes_for(kind, vw, vh, q.number("dpr").unwrap_or(1.0).max(0.5));
+    }
     ui.names_past_rim = q.get("rim").as_deref() == Some("over");
     ui.scroll = q.number("scroll").unwrap_or(0.0).max(0.0) as usize;
     let (w, h) = ((q.number("w")? as usize).clamp(1, 4096), (q.number("h")? as usize).clamp(1, 4096));
@@ -431,7 +435,6 @@ fn chrome(styles: &Styles, q: &Query) -> Result<Reply, String> {
         scale: q.number("scale")?,
         kind,
         size: (w as u32, h as u32),
-        screen: (screen.width, screen.height),
         ms: q.get("ms").and_then(|m| m.parse().ok()),
         loading: q.get("loading").as_deref() == Some("1"),
         error: error.as_deref(),
@@ -459,7 +462,7 @@ fn chrome(styles: &Styles, q: &Query) -> Result<Reply, String> {
                         .collect()
                 })
                 .collect();
-            serde_json::json!({ "cols": w, "rows": h, "cell": [1, 1], "free": laid.free, "scroll": laid.scroll, "runs": rows, "zones": zones(&laid) })
+            serde_json::json!({ "cols": w, "rows": h, "cell": [1, 1], "free": laid.free, "scroll": laid.scroll, "size": ui.size_in(false), "runs": rows, "zones": zones(&laid) })
         }
         ScreenKind::Bitmap => {
             let font = bitmap_font(h);
@@ -485,11 +488,45 @@ fn chrome(styles: &Styles, q: &Query) -> Result<Reply, String> {
                 // Pixels across left of the column.
                 "free": if laid.free < cols { laid.free * font.width } else { w },
                 "scroll": laid.scroll,
+                "size": ui.size_in(true),
                 "cover": base64(&cover), "ink": base64(&ink), "zones": zones(&laid),
             })
         }
     };
     Ok(Reply::ok("application/json", body.to_string().into_bytes()))
+}
+
+/// A window this many CSS px wide or more is a desktop's: its sizes leave
+/// room for the map beside the column. Narrower (a phone), the column is a
+/// sheet over the map, and a size need only leave the sheet room.
+const DESKTOP_PX: f64 = 760.0;
+/// Cells across a desktop needs: the column's widest and the map beside it.
+const DESKTOP_COLS: usize = 96;
+/// Cells across a phone's sheet needs.
+const PHONE_COLS: usize = 40;
+
+/// The sizes (`chrome::PIXEL_SIZES` or `TEXT_SIZES`) a window `vw` × `vh`
+/// CSS px at `dpr` device px to one allows: those whose screen is as many
+/// cells across as its interface needs. The smallest is always allowed.
+fn sizes_for(kind: ScreenKind, vw: f64, vh: f64, dpr: f64) -> Vec<u32> {
+    let need = if vw >= DESKTOP_PX { DESKTOP_COLS } else { PHONE_COLS };
+    let cols = |s: u32| -> usize {
+        match kind {
+            // The interface's font follows the screen's height.
+            ScreenKind::Bitmap => {
+                let (w, h) = ((vw * dpr / s as f64) as usize, (vh * dpr / s as f64) as usize);
+                w / bitmap_font(h.max(1)).width
+            }
+            // A monospace character is about six tenths of its font size across.
+            ScreenKind::Text => (vw / (0.6 * s as f64)) as usize,
+        }
+    };
+    let all = if kind == ScreenKind::Bitmap { chrome::PIXEL_SIZES } else { chrome::TEXT_SIZES };
+    let mut out: Vec<u32> = all.iter().copied().filter(|&s| cols(s) >= need).collect();
+    if out.is_empty() {
+        out.push(all[0]);
+    }
+    out
 }
 
 /// A style's script, for the editor.
@@ -638,6 +675,26 @@ fn escape(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_offers_the_sizes_that_leave_the_interface_room() {
+        // A laptop's window: a pixel up to ×4 leaves the map room beside the
+        // column, ×6 and ×8 would not; a font up to 20 px.
+        let px = sizes_for(ScreenKind::Bitmap, 1235.0, 740.0, 2.0);
+        assert_eq!(px.iter().max(), Some(&4), "{px:?}");
+        let text = sizes_for(ScreenKind::Text, 1235.0, 740.0, 2.0);
+        assert_eq!(text.iter().max(), Some(&20), "{text:?}");
+        // A phone: the column is a sheet, which needs less across.
+        let phone = sizes_for(ScreenKind::Text, 390.0, 844.0, 3.0);
+        assert_eq!(phone.iter().max(), Some(&16), "{phone:?}");
+        // However small the window, the smallest size is there.
+        assert_eq!(sizes_for(ScreenKind::Bitmap, 100.0, 100.0, 1.0), vec![1]);
+        // The page at a size too big for its window is at the largest under it.
+        let mut ui = Ui::new("terminal", ScreenKind::Text);
+        ui.size = Some(24);
+        ui.sizes = text;
+        assert_eq!(ui.size_in(false), 20);
+    }
 
     #[test]
     fn base64_and_percent_decoding() {
