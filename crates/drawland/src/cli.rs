@@ -48,7 +48,8 @@ struct Draw {
     lng: Option<f64>,
     /// The file written: `.svg` for paper; for a screen (`output.screen`)
     /// `.png` or `.pbm` (a bitmap), `.txt`, `.ans` or `.html` (text, or a
-    /// bitmap in Braille). `-` prints it (a screen in colour, paper as
+    /// bitmap in Braille), or `.svg` for the pen (its pixels as strokes,
+    /// its characters in a single-line font, a pen a colour). `-` prints it (a screen in colour, paper as
     /// SVG). Unset: `map.svg`, or `map.png` / `map.ans` for a screen.
     #[arg(long = "output", short)]
     out: Option<PathBuf>,

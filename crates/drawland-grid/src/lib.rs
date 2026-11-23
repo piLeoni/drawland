@@ -26,6 +26,7 @@ mod stars;
 pub mod text;
 pub mod chrome;
 pub mod globe;
+pub mod plot;
 pub mod ui;
 
 pub use bitmap::Bitmap;
@@ -57,6 +58,8 @@ pub enum Format {
     Ansi,
     /// A web page of the characters in colour.
     Html,
+    /// For the pen: an SVG, a pen for each colour ([`plot`]).
+    Svg,
 }
 
 impl Format {
@@ -68,6 +71,7 @@ impl Format {
             "txt" => Format::Txt,
             "ans" | "ansi" => Format::Ansi,
             "html" | "htm" => Format::Html,
+            "svg" => Format::Svg,
             _ => return None,
         })
     }
@@ -87,6 +91,7 @@ impl Format {
             Format::Txt => "txt",
             Format::Ansi => "ans",
             Format::Html => "html",
+            Format::Svg => "svg",
         }
     }
 }
@@ -96,6 +101,8 @@ impl Picture {
     /// in Braille; text written as PNG is a picture of the terminal.
     pub fn encode(&self, format: Format, title: &str) -> Result<Vec<u8>, String> {
         match (self, format) {
+            (Picture::Bitmap(_), Format::Svg) => Ok(plot::svg(self, title, plot::PIXEL_MM).into_bytes()),
+            (Picture::Text(_), Format::Svg) => Ok(plot::svg(self, title, plot::CHARACTER_MM).into_bytes()),
             (Picture::Bitmap(b), Format::Png) => b.png(),
             (Picture::Bitmap(b), Format::Pbm) => Ok(b.pbm()),
             (Picture::Bitmap(b), f) => Picture::Text(b.braille()).encode(f, title),

@@ -53,6 +53,11 @@ pub struct Cell {
 impl Cell {
     const BLANK: Cell = Cell { kind: Kind::Blank, fg: None, bg: None };
 
+    /// A cell holding the character `c`.
+    pub fn of(c: char, fg: Option<Rgb>, bg: Option<Rgb>) -> Cell {
+        Cell { kind: Kind::Char(c), fg, bg }
+    }
+
     pub fn char(&self) -> char {
         match self.kind {
             Kind::Blank => ' ',

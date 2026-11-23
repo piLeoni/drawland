@@ -67,6 +67,13 @@ impl Bitmap {
         }
     }
 
+    /// The pixel at `(x, y)` laid in `ink`.
+    pub(crate) fn paint_ink(&mut self, x: usize, y: usize, ink: Ink) {
+        if x < self.width && y < self.height {
+            self.set(x, y, ink);
+        }
+    }
+
     fn set(&mut self, x: usize, y: usize, ink: Ink) {
         self.pixels[y * self.width + x] = match &self.palette {
             // On 1 bit a colour is black or white, by its lightness.

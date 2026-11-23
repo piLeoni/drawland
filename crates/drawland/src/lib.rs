@@ -192,7 +192,7 @@ impl Painting {
     pub fn save(&self, out: &Path) -> Result<(), String> {
         let ext = out.extension().and_then(|e| e.to_str()).unwrap_or("");
         let format = drawland_grid::Format::from_extension(ext)
-            .ok_or_else(|| format!("{}: a screen is written as .png, .pbm, .txt, .ans or .html", out.display()))?;
+            .ok_or_else(|| format!("{}: a screen is written as .png, .pbm, .txt, .ans, .html, or .svg for the pen", out.display()))?;
         let bytes = self.picture.encode(format, self.title.as_deref().unwrap_or("draw.land"))?;
         std::fs::write(out, bytes).map_err(|e| format!("{}: {e}", out.display()))
     }

@@ -10,7 +10,7 @@ title("16 colours")
 // 1. PARAMETERS & STYLE PALETTE
 // ---------------------------------------------------------------------------
 
-// EGA's sixteen, the paper first and the ink second.
+// EGA's sixteen by name, the paper first and the ink second.
 const EGA = {
   white: "#ffffff", black: "#000000", blue: "#0000aa", green: "#00aa00",
   cyan: "#00aaaa", red: "#aa0000", magenta: "#aa00aa", brown: "#aa5500",
@@ -23,7 +23,15 @@ output({
   lng: 12.3358,
   scale: "3m", // the ground one pixel spans
   projection: "webmercator",
-  screen: { kind: "bitmap", width: "800px", height: "480px", palette: Object.values(EGA) },
+  // EGA's sixteen, in the order of `EGA` above (written out, so the
+  // output stays a literal the editor's card can move).
+  screen: {
+    kind: "bitmap", width: "800px", height: "480px",
+    palette: [
+      "#ffffff", "#000000", "#0000aa", "#00aa00", "#00aaaa", "#aa0000", "#aa00aa", "#aa5500",
+      "#aaaaaa", "#555555", "#5555ff", "#55ff55", "#55ffff", "#ff5555", "#ff55ff", "#ffff55",
+    ],
+  },
 })
 
 const MAJOR = ["motorway", "trunk", "primary", "secondary"]
