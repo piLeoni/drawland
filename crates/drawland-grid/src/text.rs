@@ -177,6 +177,15 @@ impl Text {
 
     /// An interface laid over the cells, in `palette`'s colours; where it
     /// has no cell the map shows.
+    /// Every cell in `palette`'s colours ([`crate::ui::Palette::tint`]);
+    /// a cell left to the terminal's own colours takes the paper and ink.
+    pub fn tint(&mut self, palette: &crate::ui::Palette) {
+        for c in &mut self.cells {
+            c.fg = Some(c.fg.map_or(palette.ink, |v| palette.tint(v)));
+            c.bg = Some(c.bg.map_or(palette.paper, |v| palette.tint(v)));
+        }
+    }
+
     pub fn overlay(&mut self, chrome: &crate::ui::Chrome, palette: &crate::ui::Palette) {
         for y in 0..chrome.height.min(self.height) {
             for x in 0..chrome.width.min(self.width) {

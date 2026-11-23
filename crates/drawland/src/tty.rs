@@ -233,6 +233,9 @@ pub fn run(drawer: &Drawer, path: &Path, place: &Place) -> Result<(), String> {
                 Some(Picture::Bitmap(b)) => b.braille().placed_in(cols as usize, rows as usize),
                 None => Text::new(cols as usize, rows as usize),
             };
+            if Palette::recolours(&ui.theme) {
+                text.tint(&palette);
+            }
             let laid = Chrome::lay(&model, text.width, text.height);
             text.overlay(&laid, &palette);
             term.frame(&text.ansi());

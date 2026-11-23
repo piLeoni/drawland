@@ -650,10 +650,33 @@ pub const THEMES: &[(&str, Palette)] = &[
     ("phosphor", Palette { paper: Rgb(0x0a, 0x0f, 0x0a), ink: Rgb(0x41, 0xff, 0x41), accent: Rgb(0xc8, 0xff, 0xc8) }),
 ];
 
+/// The theme that leaves the map in its style's own colours (the
+/// interface in `ink`'s).
+pub const OWN_COLOURS: &str = "colour";
+
 impl Palette {
     /// A theme by name, else `ink`.
     pub fn named(name: &str) -> Palette {
         THEMES.iter().find(|(n, _)| *n == name).map(|(_, p)| *p).unwrap_or(THEMES[1].1)
+    }
+
+    /// Whether a theme recolours the map: every theme but [`OWN_COLOURS`].
+    pub fn recolours(name: &str) -> bool {
+        name != OWN_COLOURS
+    }
+
+    /// `c` in this theme's colours: its lightness (CIE L*) kept, taken
+    /// from the scale between paper and ink, as a monochrome monitor shows
+    /// everything in one colour at many brightnesses. On a light theme a
+    /// dark map comes out light: the scale runs the other way.
+    pub fn tint(&self, c: Rgb) -> Rgb {
+        let lin = |v: u8| {
+            let v = v as f64 / 255.0;
+            if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        };
+        let y = 0.2126 * lin(c.0) + 0.7152 * lin(c.1) + 0.0722 * lin(c.2);
+        let l = if y > 216.0 / 24389.0 { 116.0 * y.cbrt() - 16.0 } else { y * 24389.0 / 27.0 };
+        self.mix((l / 100.0).clamp(0.0, 1.0))
     }
 
     fn mix(&self, t: f64) -> Rgb {
@@ -884,6 +907,19 @@ fn glyph(font: &Font, ch: char, x: usize, y: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_theme_tints_by_lightness_between_its_paper_and_ink() {
+        let phosphor = Palette::named("phosphor");
+        assert_eq!(phosphor.tint(Rgb(0, 0, 0)), phosphor.paper);
+        assert_eq!(phosphor.tint(Rgb(255, 255, 255)), phosphor.ink);
+        // Lighter in, brighter out; the hue is the theme's.
+        let (dim, bright) = (phosphor.tint(Rgb(0x0a, 0x22, 0x40)), phosphor.tint(Rgb(0xe2, 0xc1, 0x5a)));
+        assert!(dim.1 < bright.1);
+        // A light theme turns a dark map light.
+        assert_eq!(Palette::named("paper").tint(Rgb(0, 0, 0)), Rgb(0xff, 0xff, 0xff));
+        assert!(!Palette::recolours(OWN_COLOURS) && Palette::recolours("ember"));
+    }
 
     fn model() -> Model {
         Model {

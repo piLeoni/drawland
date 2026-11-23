@@ -322,7 +322,7 @@ fn frame(styles: &Styles, want: &mpsc::Sender<(usize, Ask)>, q: &Query) -> Resul
     let view = View::at(q.number("lng")?, q.number("lat")?, crate::globe::clamp(q.number("scale")?, s.size()), s);
     if crate::globe::far_view(&view) {
         let ask = Ask { view, names: names_shown(q) };
-        return globe_frame(style, i, want, ask, inner);
+        return globe_frame(style, i, want, ask, q, inner);
     }
     if !inner.scene.as_ref().is_some_and(|sc| sc.covers(&view)) && !inner.building {
         let _ = want.send((i, Ask { view, names: true }));
@@ -357,7 +357,7 @@ fn frame(styles: &Styles, want: &mpsc::Sender<(usize, Ask)>, q: &Query) -> Resul
     inner.recall.insert(who, recall);
     let body = match &picture {
         Picture::Bitmap(b) => b.pbm(),
-        Picture::Text(t) => text_runs(t).into_bytes(),
+        Picture::Text(t) => text_runs(&tinted(t, q)).into_bytes(),
     };
     let kind = if matches!(picture, Picture::Bitmap(_)) { "image/x-portable-bitmap" } else { "application/json" };
     let mut reply = Reply::ok(kind, body);
@@ -367,7 +367,7 @@ fn frame(styles: &Styles, want: &mpsc::Sender<(usize, Ask)>, q: &Query) -> Resul
 
 /// A frame far out: the globe painted for this view, or until it comes the
 /// last one (`X-Scene: building`, and the page asks again).
-fn globe_frame(style: &Style, i: usize, want: &mpsc::Sender<(usize, Ask)>, ask: Ask, mut inner: std::sync::MutexGuard<Inner>) -> Result<Reply, String> {
+fn globe_frame(style: &Style, i: usize, want: &mpsc::Sender<(usize, Ask)>, ask: Ask, q: &Query, mut inner: std::sync::MutexGuard<Inner>) -> Result<Reply, String> {
     let have = inner.globe.as_ref().is_some_and(|(a, _)| *a == ask);
     if !have && !inner.building {
         let _ = want.send((i, ask));
@@ -402,7 +402,7 @@ fn globe_frame(style: &Style, i: usize, want: &mpsc::Sender<(usize, Ask)>, ask: 
     drop(inner);
     let (body, kind) = match &*picture {
         Picture::Bitmap(b) => (b.pbm(), "image/x-portable-bitmap"),
-        Picture::Text(t) => (text_runs(t).into_bytes(), "application/json"),
+        Picture::Text(t) => (text_runs(&tinted(t, q)).into_bytes(), "application/json"),
     };
     let mut reply = Reply::ok(kind, body);
     reply.headers = format!("X-Scene: {}\r\nX-Shift: 0,0\r\nX-Globe: 1\r\n", if ready { "ready" } else { "building" });
@@ -576,6 +576,16 @@ fn reload(styles: &Styles, q: &Query) -> Result<Reply, String> {
     inner.building = false;
     inner.generation += 1;
     Ok(Reply::ok("text/plain; charset=utf-8", b"ok".to_vec()))
+}
+
+/// Text cells in the page's theme (`theme`), unless it leaves the map its
+/// own colours.
+fn tinted(t: &drawland_grid::Text, q: &Query) -> drawland_grid::Text {
+    let mut t = t.clone();
+    if let Some(theme) = q.get("theme").filter(|n| Palette::recolours(n)) {
+        t.tint(&Palette::named(&theme));
+    }
+    t
 }
 
 /// Text cells as JSON: each row a list of `[text, fg, bg]` runs of one colour.

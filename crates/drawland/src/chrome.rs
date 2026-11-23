@@ -4,7 +4,7 @@
 //! [`drawland_grid::ui`]. The state it shows ([`Ui`]) is the host's.
 
 use drawland_core::paint::ScreenKind;
-use drawland_grid::ui::{Button, Line, Menu, Model, THEMES};
+use drawland_grid::ui::{Button, Line, Menu, Model, OWN_COLOURS, THEMES};
 use std::path::{Path, PathBuf};
 
 pub const REPO: &str = "https://github.com/piLeoni/drawland";
@@ -17,7 +17,7 @@ pub struct Ui {
     pub open: Option<String>,
     /// The column on the right is open.
     pub column: bool,
-    /// One of [`THEMES`]: on a 1-bit screen `paper` or `ink` (inverted).
+    /// One of [`THEMES`], or on text [`OWN_COLOURS`]: on a 1-bit screen `paper` or `ink` (inverted).
     pub theme: String,
     /// The style drawn, by name.
     pub style: String,
@@ -47,7 +47,7 @@ impl Ui {
         Ui {
             open: None,
             column: false,
-            theme: if kind == ScreenKind::Bitmap { "paper" } else { "ink" }.into(),
+            theme: if kind == ScreenKind::Bitmap { "paper" } else { OWN_COLOURS }.into(),
             style: style.into(),
             size: None,
             sizes: Vec::new(),
@@ -212,7 +212,8 @@ pub fn model(ui: &Ui, styles: &[Style], now: &Now, host: Host) -> Model {
             right: false,
         });
     }
-    let themes: Vec<&str> = if bitmap { vec!["paper", "ink"] } else { THEMES.iter().map(|(n, _)| *n).collect() };
+    // On text a theme colours the map too; `colour` leaves it the style's.
+    let themes: Vec<&str> = if bitmap { vec!["paper", "ink"] } else { std::iter::once(OWN_COLOURS).chain(THEMES.iter().map(|(n, _)| *n)).collect() };
     menus.push(Menu {
         id: "theme".into(),
         title: "theme".into(),
