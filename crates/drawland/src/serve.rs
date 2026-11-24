@@ -300,9 +300,12 @@ fn frame(styles: &Styles, want: &mpsc::Sender<(usize, Ask)>, q: &Query) -> Resul
     s.width = (q.number("w")? as u32).clamp(1, 4096);
     s.height = (q.number("h")? as u32).clamp(1, 4096);
     let view = View::at(q.number("lng")?, q.number("lat")?, drawland_grid::globe::clamp(q.number("scale")?, s.size()), s);
+    // The page's theme, unless the style keeps its own colours.
+    let asked = q.get("theme");
+    let theme = s.theme(asked.as_deref());
     if drawland_grid::globe::far_view(&view) {
         let ask = Ask { view, names: names_shown(q) };
-        return globe_frame(style, i, want, ask, q, inner);
+        return globe_frame(style, i, want, ask, theme, inner);
     }
     if !inner.scene.as_ref().is_some_and(|sc| sc.covers(&view)) && !inner.building {
         let _ = want.send((i, Ask { view, names: true }));
@@ -335,7 +338,7 @@ fn frame(styles: &Styles, want: &mpsc::Sender<(usize, Ask)>, q: &Query) -> Resul
         inner.recall.clear();
     }
     inner.recall.insert(who, recall);
-    let (body, kind) = chrome::frame(&picture, q.get("theme").as_deref());
+    let (body, kind) = chrome::frame(&picture, theme);
     let mut reply = Reply::ok(kind, body);
     reply.headers = format!("X-Scene: {}\r\nX-Shift: {dx:.4},{dy:.4}\r\n", if building { "building" } else { "ready" });
     Ok(reply)
@@ -343,7 +346,7 @@ fn frame(styles: &Styles, want: &mpsc::Sender<(usize, Ask)>, q: &Query) -> Resul
 
 /// A frame far out: the globe painted for this view, or until it comes the
 /// last one (`X-Scene: building`, and the page asks again).
-fn globe_frame(style: &Style, i: usize, want: &mpsc::Sender<(usize, Ask)>, ask: Ask, q: &Query, mut inner: std::sync::MutexGuard<Inner>) -> Result<Reply, String> {
+fn globe_frame(style: &Style, i: usize, want: &mpsc::Sender<(usize, Ask)>, ask: Ask, theme: Option<&str>, mut inner: std::sync::MutexGuard<Inner>) -> Result<Reply, String> {
     let have = inner.globe.as_ref().is_some_and(|(a, _)| *a == ask);
     if !have && !inner.building {
         let _ = want.send((i, ask));
@@ -376,7 +379,7 @@ fn globe_frame(style: &Style, i: usize, want: &mpsc::Sender<(usize, Ask)>, ask: 
     let (shown, picture) = inner.globe.clone().unwrap();
     let ready = shown == ask;
     drop(inner);
-    let (body, kind) = chrome::frame(&picture, q.get("theme").as_deref());
+    let (body, kind) = chrome::frame(&picture, theme);
     let mut reply = Reply::ok(kind, body);
     reply.headers = format!("X-Scene: {}\r\nX-Shift: 0,0\r\nX-Globe: 1\r\n", if ready { "ready" } else { "building" });
     Ok(reply)

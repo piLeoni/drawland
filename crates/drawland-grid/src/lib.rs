@@ -214,6 +214,26 @@ impl Picture {
         }
     }
 
+    /// The picture in a page's theme ([`ui::THEMES`]), as a drawing's
+    /// default ink follows it: a 1-bit bitmap's white the theme's paper
+    /// and its black its ink (an inverted one the other way round), text
+    /// tinted by lightness ([`ui::Palette::tint`]). [`ui::OWN_COLOURS`],
+    /// or a bitmap in a palette, keeps its colours.
+    pub fn themed(&self, theme: &str) -> Picture {
+        if !ui::Palette::recolours(theme) {
+            return self.clone();
+        }
+        let palette = ui::Palette::named(theme);
+        match self {
+            Picture::Bitmap(b) => Picture::Bitmap(b.themed(&palette)),
+            Picture::Text(t) => {
+                let mut t = t.clone();
+                t.tint(&palette);
+                Picture::Text(t)
+            }
+        }
+    }
+
     /// The picture as a terminal shows it: text in colour, a bitmap in
     /// Braille.
     pub fn ansi(&self) -> String {

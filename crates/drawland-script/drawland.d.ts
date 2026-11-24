@@ -650,6 +650,13 @@ interface Screen {
    *   palette: ["#000000", "#55ffff", "#ff55ff", "#ffffff"]
    */
   palette?: Color[]
+  /**
+   * Whether a page's theme recolours the screen, as it does a drawing's
+   * default ink (default `true`): on draw.land a 1-bit bitmap in the
+   * theme's paper and ink, text tinted to it. `false` keeps the style's
+   * own colours on every theme; a `palette` always does.
+   */
+  themed?: boolean
 }
 
 /** A bitmap's ink: `"black"` (default), `"white"` (the paper, to cut out of black), or with a `palette` any colour, its nearest. */

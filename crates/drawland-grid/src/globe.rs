@@ -192,7 +192,7 @@ mod tests {
 
     #[test]
     fn a_place_goes_to_the_screen_and_back() {
-        let screen = Screen { kind: ScreenKind::Text, width: 120, height: 40, invert: false, palette: None };
+        let screen = Screen { kind: ScreenKind::Text, width: 120, height: 40, invert: false, palette: None, themed: true };
         let o = Orbit::new((12.0, 45.0), 30.0, &screen);
         // The centre is the middle of the screen; a cell is one unit across, two down.
         assert_eq!(o.grid((12.0, 45.0)), Some((60.0, 20.0)));
@@ -208,7 +208,7 @@ mod tests {
 
     #[test]
     fn far_out_is_a_globe() {
-        let screen = Screen { kind: ScreenKind::Bitmap, width: 800, height: 480, invert: false, palette: None };
+        let screen = Screen { kind: ScreenKind::Bitmap, width: 800, height: 480, invert: false, palette: None, themed: true };
         assert!(!far_view(&View::at(12.0, 45.0, 3000.0, screen)), "a city");
         assert!(far_view(&View::at(12.0, 45.0, 20_000_000.0, screen)), "20 km a pixel: 9600 km");
         // 100 km a pixel: the globe is 128 pixels round.

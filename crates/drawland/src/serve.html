@@ -34,6 +34,23 @@ const ctx = mapCanvas.getContext("2d"), cctx = chromeCanvas.getContext("2d")
 const bitmap = START.kind === "bitmap"
 document.body.classList.add(START.kind)
 
+// The theme is the page's (draw.land's `drawland.theme`, its pages on one
+// origin): a map here in the colours the editor showed. A text screen's own
+// colours (`colour`) are kept while that theme is the one they were chosen on.
+const THEMES = ["paper", "ink", "silk", "abyss", "ember", "phosphor"]
+const pageTheme = () => { try { const t = JSON.parse(localStorage.getItem("drawland.theme")); return THEMES.includes(t) ? t : null } catch { return null } }
+// With no page theme (a first visit to `drawland serve`): paper, text its own colours.
+const baseTheme = () => pageTheme() || START.theme || null
+function startTheme() {
+  const page = baseTheme()
+  if (!page) return bitmap ? "paper" : "colour"
+  return !bitmap && saved("own", null) === page ? "colour" : page
+}
+function chooseTheme(t) {
+  if (t === "colour") { save("own", baseTheme()); return }
+  save("own", null)
+  try { localStorage.setItem("drawland.theme", JSON.stringify(t)) } catch {}
+}
 const saved = (k, d) => { try { const v = localStorage.getItem(`drawland.${START.kind}.${k}`); return v === null ? d : JSON.parse(v) } catch { return d } }
 const save = (k, v) => { try { localStorage.setItem(`drawland.${START.kind}.${k}`, JSON.stringify(v)) } catch {} }
 
@@ -47,7 +64,7 @@ const ui = {
   style: saved("style", START.style),
   open: null,
   column: saved("column", false),
-  theme: saved("theme", bitmap ? (START.invert ? "ink" : "paper") : "colour"),
+  theme: startTheme(),
   // A bitmap pixel is `size` device pixels; a text cell is `size` CSS px of font.
   size: saved("size", bitmap ? Math.max(1, Math.round(devicePixelRatio)) : 14),
   // The map's names shown ("on") or not ("off"); on a globe past its rim.
@@ -63,8 +80,6 @@ for (const [k, v] of new URLSearchParams(location.search)) {
   else if (k in ui) ui[k] = v
 }
 const FONT = getComputedStyle(document.getElementById("probe")).fontFamily
-// On a bitmap the theme is the paper: ink is white on black.
-const inverted = () => bitmap && ui.theme === "ink"
 
 // ---- The grid: how many units the screen holds and how big one is ------
 
@@ -199,7 +214,7 @@ function zoomLevel(n, cx, cy) {
 
 // The last frame: its own canvas and the view it shows.
 let shown = null
-const paper = () => bitmap ? (inverted() !== !!START.invert ? "#000" : "#fff") : (shown?.bg || "#0c0c0c")
+const paper = () => shown?.bg || (bitmap ? "#fff" : "#0c0c0c")
 
 let inFlight = false, dirty = true, building = false, lastMs = null, error = ""
 async function pump() {
@@ -239,12 +254,14 @@ async function pump() {
   pump()
 }
 
-// A frame in a palette's colours: drawn as it is (a theme does not flip it).
+// A frame in colours (a palette's, or the theme's two): drawn as it is,
+// its corner the ground round it.
 async function fromPng(blob) {
   const img = await createImageBitmap(blob)
-  const c = new OffscreenCanvas(img.width, img.height)
-  c.getContext("2d").drawImage(img, 0, 0)
-  return { canvas: c }
+  const c = new OffscreenCanvas(img.width, img.height), cx = c.getContext("2d")
+  cx.drawImage(img, 0, 0)
+  const [r, g, b] = cx.getImageData(0, 0, 1, 1).data
+  return { canvas: c, bg: `rgb(${r},${g},${b})` }
 }
 
 function fromPbm(bytes) {
@@ -259,14 +276,13 @@ function fromPbm(bytes) {
   i++
   const w = +fields[1], h = +fields[2], stride = Math.ceil(w / 8)
   const c = new OffscreenCanvas(w, h), cx = c.getContext("2d"), img = cx.createImageData(w, h), d = img.data
-  const flip = inverted()
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const black = !!(bytes[i + y * stride + (x >> 3)] & (0x80 >> (x & 7))) !== flip
+    const black = !!(bytes[i + y * stride + (x >> 3)] & (0x80 >> (x & 7)))
     const o = (y * w + x) * 4
     d[o] = d[o + 1] = d[o + 2] = black ? 0 : 255; d[o + 3] = 255
   }
   cx.putImageData(img, 0, 0)
-  return { canvas: c }
+  return { canvas: c, bg: d[0] ? "#fff" : "#000" }
 }
 
 function fromRuns(rows, g) {
@@ -396,13 +412,14 @@ function drawChrome() {
     if (bitmap) {
       const { w, h } = chrome, { cover, ink, stride } = chrome.planes
       const c = new OffscreenCanvas(w, h), cx = c.getContext("2d"), img = cx.createImageData(w, h), d = img.data
-      const flip = inverted()
+      // In the theme's colours, a pixel off and on.
+      const [off, on] = (chrome.colours || ["#ffffff", "#000000"]).map((h) => [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16)))
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
         const bit = 0x80 >> (x & 7), at = y * stride + (x >> 3)
         if (!(cover[at] & bit)) continue
-        const black = !!(ink[at] & bit) !== flip
+        const c = ink[at] & bit ? on : off
         const o = (y * w + x) * 4
-        d[o] = d[o + 1] = d[o + 2] = black ? 0 : 255; d[o + 3] = 255
+        d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 255
       }
       cx.putImageData(img, 0, 0)
       chromeDrawn = { canvas: c, w: w * g.ux, h: h * g.uy }
@@ -458,7 +475,7 @@ function act(action) {
     case "none": ui.open = wasOpen; return
     case "open": ui.open = wasOpen === arg ? null : arg; break
     case "column": ui.column = !ui.column; save("column", ui.column); break
-    case "theme": ui.theme = arg; save("theme", arg); shown = shown && bitmap ? null : shown; dirty = true; break
+    case "theme": ui.theme = arg; chooseTheme(arg); dirty = true; break
     case "style": if (arg !== ui.style) { ui.style = arg; save("style", arg); dirty = true } break
     case "size": ui.size = +arg; save("size", ui.size); cellSize = null; dirty = true; break
     case "names": ui.names = arg; save("names", arg); dirty = true; changed(); break

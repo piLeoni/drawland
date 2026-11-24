@@ -244,7 +244,8 @@ pub fn run(drawer: &Drawer, path: &Path, place: &Place) -> Result<(), String> {
                 Some(Picture::Bitmap(b)) => b.braille().placed_in(cols as usize, rows as usize),
                 None => Text::new(cols as usize, rows as usize),
             };
-            if Palette::recolours(&ui.theme) {
+            // The theme colours the map too, unless the style keeps its own.
+            if s.theme(Some(&ui.theme)).is_some_and(Palette::recolours) {
                 text.tint(&palette);
             }
             let laid = Chrome::lay(&model, text.width, text.height);

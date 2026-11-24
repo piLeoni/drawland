@@ -59,6 +59,15 @@ pub struct Screen {
     /// pixel is one of them. `None` is 1 bit, white paper and black ink.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub palette: Option<Palette>,
+    /// Whether a page's theme recolours the screen (as it does a drawing's
+    /// default ink): `false` keeps the style's own colours on every theme.
+    /// A `palette` is always its own.
+    #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
+    pub themed: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// A bitmap's colours: up to sixteen, the first the paper, the second the
@@ -134,6 +143,8 @@ impl<'de> Deserialize<'de> for Screen {
             invert: bool,
             #[serde(default)]
             palette: Option<Palette>,
+            #[serde(default = "yes")]
+            themed: bool,
         }
         let r = Raw::deserialize(d)?;
         if r.palette.is_some() && r.kind != ScreenKind::Bitmap {
@@ -158,11 +169,17 @@ impl<'de> Deserialize<'de> for Screen {
                 _ => Err(serde::de::Error::custom(format!("output.screen.{k} is a whole number of {own}, like 120 or \"120{own}\", got {v}"))),
             }
         };
-        Ok(Screen { kind: r.kind, width: count("width", &r.width)?, height: count("height", &r.height)?, invert: r.invert, palette: r.palette })
+        Ok(Screen { kind: r.kind, width: count("width", &r.width)?, height: count("height", &r.height)?, invert: r.invert, palette: r.palette, themed: r.themed })
     }
 }
 
 impl Screen {
+    /// The page theme the screen is shown in: `theme`, unless the screen
+    /// keeps its own colours (a `palette`, or `themed: false`).
+    pub fn theme<'a>(&self, theme: Option<&'a str>) -> Option<&'a str> {
+        theme.filter(|_| self.themed && self.palette.is_none())
+    }
+
     /// The finest grid painted: pixels, or a cell's dots.
     pub fn dots(&self) -> (u32, u32) {
         match self.kind {

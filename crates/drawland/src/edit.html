@@ -7,7 +7,7 @@
 <style>
   /* The editor in the map page's look: a bar on top, a status line under,
      the theme's paper and ink and the mixes of them; on a 1-bit screen
-     black and white alone, no greys. */
+     the two alone, no mixes. */
   :root { --mono: ui-monospace, "SF Mono", Menlo, "DejaVu Sans Mono", Consolas, monospace; --paper: #0a0b0d; --ink: #eef1f6; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; }
@@ -41,7 +41,7 @@ const params = new URLSearchParams(location.search)
 const style = params.get("style") || "", theme = params.get("theme") || "ink", bitmap = params.get("kind") === "bitmap"
 // draw.land's themes, as the map's interface has them.
 const THEMES = { paper: ["#ffffff", "#000000"], ink: ["#0a0b0d", "#eef1f6"], silk: ["#f7f6f2", "#5f5d58"], abyss: ["#0b2326", "#e9dfc8"], ember: ["#120e06", "#ffbf3a"], phosphor: ["#0a0f0a", "#41ff41"] }
-const [paper, ink] = bitmap ? (theme === "ink" ? ["#000000", "#ffffff"] : ["#ffffff", "#000000"]) : (THEMES[theme] || THEMES.ink)
+const [paper, ink] = THEMES[theme] || (bitmap ? THEMES.paper : THEMES.ink)
 const mix = t => { const p = n => parseInt(paper.slice(n, n + 2), 16), i = n => parseInt(ink.slice(n, n + 2), 16); return "#" + [1, 3, 5].map(n => Math.round(p(n) + (i(n) - p(n)) * t).toString(16).padStart(2, "0")).join("") }
 const root = document.documentElement.style
 root.setProperty("--paper", paper); root.setProperty("--ink", ink)

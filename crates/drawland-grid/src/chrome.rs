@@ -17,7 +17,8 @@ pub struct Ui {
     pub open: Option<String>,
     /// The column on the right is open.
     pub column: bool,
-    /// One of [`THEMES`], or on text [`OWN_COLOURS`]: on a 1-bit screen `paper` or `ink` (inverted).
+    /// One of [`THEMES`] (the page's, the map in its colours unless the
+    /// style keeps its own), or on text [`OWN_COLOURS`].
     pub theme: String,
     /// The style drawn, by name.
     pub style: String,
@@ -187,8 +188,10 @@ pub fn model(ui: &Ui, styles: &[Style], now: &Now, host: Host) -> Model {
             right: false,
         });
     }
-    // On text a theme colours the map too; `colour` leaves it the style's.
-    let themes: Vec<&str> = if bitmap { vec!["paper", "ink"] } else { std::iter::once(OWN_COLOURS).chain(THEMES.iter().map(|(n, _)| *n)).collect() };
+    // A theme colours the map too; on text `colour` leaves it the style's
+    // (a 1-bit screen's own are paper's black and white).
+    let own = (!bitmap).then_some(OWN_COLOURS);
+    let themes: Vec<&str> = own.into_iter().chain(THEMES.iter().map(|(n, _)| *n)).collect();
     menus.push(Menu {
         id: "theme".into(),
         title: "theme".into(),
@@ -346,6 +349,7 @@ pub fn page(ui: &Ui, model: &Model, kind: ScreenKind, w: usize, h: usize) -> ser
             let (cols, rows) = ((w / font.width).max(1), (h / font.height).max(1));
             let laid = Chrome::lay(model, cols, rows);
             let pixels = Pixels::new(&laid, font);
+            let palette = Palette::named(&ui.theme);
             // Two planes a bit a pixel, rows padded to a byte: where the
             // interface covers the map, and its ink there.
             let stride = w.div_ceil(8);
@@ -367,6 +371,8 @@ pub fn page(ui: &Ui, model: &Model, kind: ScreenKind, w: usize, h: usize) -> ser
                 "scroll": laid.scroll,
                 "size": ui.size_in(true),
                 "cover": base64(&cover), "ink": base64(&ink), "zones": zones(&laid),
+                // The theme's colours, a pixel off and on.
+                "colours": [palette.paper.hex(), palette.ink.hex()],
             })
         }
     }
@@ -396,23 +402,16 @@ pub fn text_runs(t: &crate::Text) -> String {
 }
 
 /// A frame as a page reads it, and its type: a 1-bit bitmap as PBM, one of
-/// a palette's colours as an indexed PNG, text as its runs
-/// ([`text_runs`], in the page's `theme`).
+/// a palette's colours (or a theme's two) as an indexed PNG, text as its
+/// runs ([`text_runs`]). `theme`: the page's, as the screen takes it
+/// ([`drawland_core::paint::Screen::theme`]); see [`crate::Picture::themed`].
 pub fn frame(picture: &crate::Picture, theme: Option<&str>) -> (Vec<u8>, &'static str) {
-    match picture {
+    let themed = theme.map(|t| picture.themed(t));
+    match themed.as_ref().unwrap_or(picture) {
         crate::Picture::Bitmap(b) if b.palette.is_some() => (b.png().unwrap_or_default(), "image/png"),
         crate::Picture::Bitmap(b) => (b.pbm(), "image/x-portable-bitmap"),
-        crate::Picture::Text(t) => (text_runs(&tinted(t, theme)).into_bytes(), "application/json"),
+        crate::Picture::Text(t) => (text_runs(t).into_bytes(), "application/json"),
     }
-}
-
-/// Text cells in the page's theme, unless it leaves the map its own colours.
-pub fn tinted(t: &crate::Text, theme: Option<&str>) -> crate::Text {
-    let mut t = t.clone();
-    if let Some(theme) = theme.filter(|n| Palette::recolours(n)) {
-        t.tint(&Palette::named(theme));
-    }
-    t
 }
 
 pub fn base64(bytes: &[u8]) -> String {

@@ -66,7 +66,7 @@ mod tests {
     use drawland_core::paint::ScreenKind;
 
     fn screen(kind: ScreenKind, width: u32, height: u32) -> Screen {
-        Screen { kind, width, height, invert: false, palette: None }
+        Screen { kind, width, height, invert: false, palette: None, themed: true }
     }
 
     #[test]
