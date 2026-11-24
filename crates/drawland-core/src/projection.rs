@@ -430,4 +430,38 @@ mod tests {
         assert_abs_diff_eq!(x, 76.2, epsilon = 1e-9);
         assert_abs_diff_eq!(y, 50.8, epsilon = 1e-9);
     }
+
+    /// A ground point's place in a ground-anchored pattern: its page point
+    /// taken into the pattern's frame, as penfill reads it.
+    fn on_ground(output: &Output, lon: f64, lat: f64) -> (f64, f64) {
+        let (q, ((ox, oy), turn)) = (Projector::new(output).project(lon, lat), output.ground_anchor());
+        let (s, c) = turn.to_radians().sin_cos();
+        let (dx, dy) = (q.0 - ox, q.1 - oy);
+        (dx * c + dy * s, -dx * s + dy * c)
+    }
+
+    #[test]
+    fn a_ground_anchor_holds_the_pattern_to_the_ground() {
+        let at = |lon: f64, lat: f64, bearing: f64| Output {
+            center: (lon, lat),
+            width_mm: 300.0,
+            height_mm: 150.0,
+            scale: 10000.0,
+            bearing,
+            projection: ProjectionMode::Webmercator,
+            tile_zoom: None,
+        };
+        // A point in Golden Gate Park on a card over it, turned, and moved
+        // 1.2 km east and 1 km south: the same place in the pattern, turned
+        // exactly, moved to within 0.3 % of the move (its latitude's scale
+        // against its band's).
+        let here = on_ground(&at(-122.4833, 37.7688, 0.0), -122.476, 37.764);
+        for other in [at(-122.4833, 37.7688, 30.0), at(-122.4833, 37.7688, -120.0), at(-122.4697, 37.7598, 0.0), at(-122.4697, 37.7598, 45.0)] {
+            let there = on_ground(&other, -122.476, 37.764);
+            assert!((here.0 - there.0).hypot(here.1 - there.1) < 1.0, "{here:?} vs {there:?} for {other:?}");
+        }
+        // Elsewhere, far into the pattern.
+        let tokyo = on_ground(&at(139.7, 35.66, 0.0), 139.7, 35.66);
+        assert!((here.0 - tokyo.0).hypot(here.1 - tokyo.1) > 1e5);
+    }
 }

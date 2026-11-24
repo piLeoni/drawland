@@ -151,9 +151,11 @@ pub(crate) fn catalog_spec(spec: &FillSpec) -> Result<(String, Spec), FillError>
         match key.as_str() {
             "anchor" => {
                 origin = match value.as_str() {
-                    Some("global") => penfill::Origin::Global,
+                    // "ground" is made "global" at the ground's point by the
+                    // runner (`grounded`), which knows the output.
+                    Some("global" | "ground") => penfill::Origin::Global,
                     Some("local") => penfill::Origin::Local,
-                    _ => return Err(bad(key, format!("{value}: use \"global\" or \"local\""))),
+                    _ => return Err(bad(key, format!("{value}: use \"global\", \"local\" or \"ground\""))),
                 }
             }
             "shift" => shift = point(value).ok_or_else(|| bad(key, "expected [across, down] in mm".into()))?,
@@ -291,6 +293,25 @@ pub fn clear_cover_cache() {
 
 /// The spacing a fill will run at, in mm, without running it: what the cost
 /// estimate needs.
+/// `spec` fixed to the ground under `output` when it asks (`anchor:
+/// "ground"`): anchored globally at [`Output::ground_anchor`]'s point (its
+/// own `shift` added), turned with it. `None` when it does not ask.
+///
+/// [`Output::ground_anchor`]: crate::output::Output::ground_anchor
+pub fn grounded(spec: &FillSpec, output: &crate::output::Output) -> Option<FillSpec> {
+    if spec.options.get("anchor").and_then(Value::as_str) != Some("ground") {
+        return None;
+    }
+    let ((x, y), turn) = output.ground_anchor();
+    let (sx, sy) = spec.options.get("shift").and_then(point).unwrap_or((0.0, 0.0));
+    let mut out = spec.clone();
+    out.options.insert("anchor".into(), "global".into());
+    out.options.insert("shift".into(), serde_json::json!([x + sx, y + sy]));
+    let own = spec.angle.or_else(|| spec.generator.as_deref().and_then(catalog::default_angle)).unwrap_or(0.0);
+    out.angle = Some(own + turn);
+    Some(out)
+}
+
 pub fn spacing_mm(spec: &FillSpec) -> Option<f64> {
     spec.spacing.map(|m| m.0).or_else(|| catalog::default_spacing(spec.generator.as_deref()?))
 }

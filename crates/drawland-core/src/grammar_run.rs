@@ -371,6 +371,10 @@ fn run_graph(
     out: &mut crate::sheets::Out,
     want: Want,
 ) -> Result<Drawn, RunError> {
+    // Fills fixed to the ground anchored at its point on this output, once,
+    // so `fills.cover` and the fill still share one run.
+    let grounded = grounded(grammar, output);
+    let grammar = grounded.as_ref().unwrap_or(grammar);
     let view_inputs = std::mem::take(&mut inputs.views);
     let mut sources = Sources::new();
     for (file, text) in inputs.sources {
@@ -1119,6 +1123,25 @@ fn union_features(features: &[Feature]) -> MultiPolygon<f64> {
 
 fn select(sel: &Selector, features: &[Feature]) -> Vec<Feature> {
     features.iter().filter(|f| sel.keeps(f)).cloned().collect()
+}
+
+/// `grammar` with every fill that asks for the ground (`anchor: "ground"`)
+/// anchored at its point under `output` ([`fill::grounded`]); `None` when
+/// none asks.
+fn grounded(grammar: &Grammar, output: &Output) -> Option<Grammar> {
+    let asks = |op: &Op| matches!(op, Op::Fill(f) | Op::FillCover(f) if fill::grounded(&f.spec, output).is_some());
+    if !grammar.sections.iter().flat_map(|(_, defs)| defs).any(|d| asks(&d.op)) {
+        return None;
+    }
+    let mut g = grammar.clone();
+    for def in g.sections.iter_mut().flat_map(|(_, defs)| defs) {
+        if let Op::Fill(f) | Op::FillCover(f) = &mut def.op {
+            if let Some(spec) = fill::grounded(&f.spec, output) {
+                f.spec = spec;
+            }
+        }
+    }
+    Some(g)
 }
 
 /// `f`'s spec with its `motif` reference, if any, resolved into polylines

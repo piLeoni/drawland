@@ -42,6 +42,31 @@ impl Output {
         1000.0 / self.scale
     }
 
+    /// Where a pattern fixed to the ground (`anchor: "ground"`) has its
+    /// origin on the output, and how far it is turned (degrees): the point
+    /// where web Mercator's origin (0°, 0°) falls, the plane drawn north up
+    /// at this output's scale, turned with the bearing. The pattern is then
+    /// one texture over the world: the same place shows the same part of it,
+    /// and an output moved a little shows its neighbour, continuing. Mercator
+    /// metres are read at the output's latitude rounded to the half degree,
+    /// so the texture keeps its size on the paper everywhere and holds across
+    /// a band 55 km tall: a card moved within it finds its marks again to
+    /// 0.3 % of the move (half a millimetre for 16 cm), and one moved across
+    /// a band's edge another texture.
+    pub fn ground_anchor(&self) -> ((f64, f64), f64) {
+        const WGS84_A: f64 = 6_378_137.0;
+        let (lon, lat) = self.center;
+        let lat = lat.clamp(-85.0, 85.0);
+        let band = (lat * 2.0).round() / 2.0;
+        let k = band.to_radians().cos() * self.mm_per_m();
+        // The centre on the plane, mm: x east, y down (south), as the page.
+        let (mx, my) = (WGS84_A * lon.to_radians(), WGS84_A * (std::f64::consts::FRAC_PI_4 + lat.to_radians() / 2.0).tan().ln());
+        let (kx, ky) = (mx * k, -my * k);
+        // The page turns the plane by -bearing about its centre.
+        let (s, c) = (-self.bearing).to_radians().sin_cos();
+        ((self.width_mm / 2.0 - (kx * c - ky * s), self.height_mm / 2.0 - (kx * s + ky * c)), -self.bearing)
+    }
+
     /// The ground under the output in lon/lat: its edge taken back through
     /// the projection. For UTM, or where that fails, a rectangle rotated by
     /// the bearing, its corners walked as geodesics from the centre, the

@@ -72,8 +72,12 @@ interface FillBase {
   overflow?: Length
   /** A fading edge this wide: lines break into shorter pieces and marks thin out before the border. */
   fray?: Length
-  /** `"global"` (default): one lattice for the whole page, so neighbouring areas meet without a seam and a moved card keeps its marks. `"local"`: each shape on its own. */
-  anchor?: "global" | "local"
+  /**
+   * `"global"` (default): one lattice for the whole page, so neighbouring areas meet without a seam and a moved card keeps its marks. `"local"`: each shape on its own.
+   * `"ground"`: the pattern fixed to the world, one texture over it, turned with the bearing: the same place shows the same marks (the same clouds over the same bay), a card moved a little shows their neighbours, continuing, and elsewhere shows others. Its size on the paper stays as given.
+   * @example fills.fill({ in: page.frame, pattern: "clouds", spacing: "5mm", seed: 4, anchor: "ground" })
+   */
+  anchor?: "global" | "local" | "ground"
   /** Move the lattice, across and down. */
   shift?: [Length, Length]
   /** Screen-style flat colour under the hatch (SVG fill, not pen ink). */
