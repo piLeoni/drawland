@@ -975,7 +975,7 @@ fn a_contour_runs_along_the_edge_of_its_band() {
     // Bumpy ground: a few hills, so smoothing shows if the two differ. The
     // grid as the hosts read it: `width_px` pixels across the output.
     let output = Output::new(&g.output, (-122.25, 37.87));
-    let width = drawland_core::terrain::width_px(&output);
+    let width = drawland_core::terrain::width_px(&output, None);
     let k = 96.0 / width as f32;
     let elev: Vec<f32> = (0..width * width)
         .map(|i| {

@@ -11,8 +11,8 @@ title("Terminal ASCII")
 // ---------------------------------------------------------------------------
 
 output({
-  lat: 45.4375,
-  lng: 12.3358,
+  lat: 41.8818,
+  lng: -87.6298, // the Loop, Chicago
   scale: "8m", // the ground one character spans (a row, twice that)
   projection: "webmercator",
   screen: { kind: "text", width: "120ch", height: "44ch" },
@@ -33,11 +33,27 @@ const MINOR = ["tertiary", "minor", "service"]
 // ---------------------------------------------------------------------------
 
 const water = areas.polygons(features.tiles("water"))
-const parks = areas.difference(areas.polygons(features.tiles("parks", "grass", "forest")), water)
+const parks = areas.difference(areas.polygons(features.tiles("parks", "grass")), water)
+// The land as an atlas draws it: woods, sand, marsh and glaciers from the
+// vector tiles (from about a region across the screen), the heights from
+// the terrain tiles, which reach the globe.
+const woods = areas.difference(areas.polygons(features.tiles("forest")), water)
+const sand = areas.difference(areas.polygons(features.tiles("sand")), water)
+const marsh = areas.difference(areas.polygons(features.tiles("wetland")), water)
+const ice = areas.polygons(features.tiles("glacier"))
+const hills = areas.band({ elevMin: 600, elevMax: 1500 })
+const highlands = areas.band({ elevMin: 1500, elevMax: 3000 })
+const mountains = areas.band({ elevMin: 3000 })
+
 const buildings = areas.polygons(features.tiles("buildings"))
 const roads = features.tiles("roads")
 const major = lines.of(features.where(roads, { class: MAJOR }))
 const minor = lines.of(features.where(roads, { class: MINOR }))
+// Far out, the roads by class: fewer the farther (the zoom counts
+// characters), or the network covers the land.
+const motorways = lines.of(features.where(roads, { class: "motorway" }))
+const trunks = lines.of(features.where(roads, { class: "trunk" }))
+const arterials = lines.of(features.where(roads, { class: ["primary", "secondary"] }))
 const rail = lines.of(features.tiles("rail"))
 
 // ---------------------------------------------------------------------------
@@ -45,12 +61,25 @@ const rail = lines.of(features.tiles("rail"))
 // ---------------------------------------------------------------------------
 
 paint({ id: "land", from: page.frame, fill: { background: INK.screen } })
+// The heights only far out (the zoom counts characters: a region across
+// the screen): near, a town high up would be all one colour. Woods,
+// sand, marsh and ice over them.
+paint({ id: "hills", from: hills, maxzoom: 7, fill: { chars: ["n   ", "  n "], color: INK.dim } })
+paint({ id: "highlands", from: highlands, maxzoom: 7, fill: { chars: ["^ ", "  ^ "], color: INK.dim } })
+paint({ id: "mountains", from: mountains, maxzoom: 7, fill: { chars: ["^ ", " ^"], color: INK.mid } })
+paint({ id: "sand", from: sand, fill: { chars: [".   ", "  . "], color: INK.dim } })
+paint({ id: "marsh", from: marsh, fill: { chars: ["_  ", "  _"], color: INK.dim } })
+paint({ id: "woods", from: woods, fill: { chars: ["T  ", "  T "], color: INK.mid } })
+paint({ id: "glaciers", from: ice, fill: { chars: ["*   ", "  * "], color: INK.mid } })
 paint({ id: "water", from: water, fill: { chars: "~", color: INK.dim, background: INK.screen } })
-paint({ id: "parks", from: parks, fill: { chars: ",", color: INK.dim } })
+paint({ id: "parks", from: parks, minzoom: 7, fill: { chars: ",", color: INK.dim } })
 paint({ id: "buildings", from: buildings, fill: { chars: "#", color: INK.dim } })
-paint({ id: "streets", from: minor, line: { style: "ascii", color: INK.mid } })
-paint({ id: "rail", from: rail, line: { char: "=", color: INK.mid } })
-paint({ id: "roads", from: major, line: { style: "ascii", color: INK.bright } })
+paint({ id: "streets", from: minor, minzoom: 9, line: { style: "ascii", color: INK.mid } })
+paint({ id: "rail", from: rail, minzoom: 6, line: { char: "=", color: INK.mid } })
+paint({ id: "roads", from: major, minzoom: 8, line: { style: "ascii", color: INK.bright } })
+paint({ id: "arterials_far", from: arterials, minzoom: 5, maxzoom: 8, line: { style: "ascii", color: INK.bright } })
+paint({ id: "trunks_far", from: trunks, minzoom: 3, maxzoom: 8, line: { style: "ascii", color: INK.bright } })
+paint({ id: "motorways_far", from: motorways, maxzoom: 8, line: { style: "ascii", color: INK.bright } })
 
 // The names in a hierarchy (Mapbox expressions; the zoom counts
 // characters): from far the capitals and oceans, then cities in capitals

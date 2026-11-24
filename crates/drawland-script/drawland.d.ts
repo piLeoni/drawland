@@ -706,7 +706,7 @@ type Styled<T> = T | Expression
 /** The patterns a screen area is filled with, 8 × 8 pixels each (on text, in Braille dots). */
 type ScreenPattern =
   | "solid" | "dots" | "sparse" | "grid" | "lines" | "columns" | "hatch" | "backhatch" | "cross" | "checker"
-  | "bricks" | "waves" | "stipple" | "diamonds"
+  | "bricks" | "waves" | "stipple" | "diamonds" | "trees" | "marsh"
 
 /** How a screen area is covered: one of `pattern`, `tone`, `chars`, `blocks`, and/or a `background`. */
 interface FillPaint {

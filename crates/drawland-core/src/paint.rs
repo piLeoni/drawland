@@ -454,7 +454,7 @@ impl Default for FillPaint {
 /// The patterns `fill.pattern` names, each 8 × 8.
 pub const PATTERNS: &[&str] = &[
     "solid", "dots", "sparse", "grid", "lines", "columns", "hatch", "backhatch", "cross", "checker", "bricks", "waves",
-    "stipple", "diamonds",
+    "stipple", "diamonds", "trees", "marsh",
 ];
 
 impl FillPaint {

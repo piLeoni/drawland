@@ -44,11 +44,15 @@ pub const MM_PER_PX: f64 = 0.15;
 
 /// How many pixels across the elevation grid is for `output`: the paper width
 /// of the area it covers (frame, any rotation's corners, and the margin) at
-/// [`MM_PER_PX`], kept between 256 and 4096.
-pub fn width_px(output: &Output) -> usize {
+/// [`MM_PER_PX`], kept between 256 and 4096. On a `screen` a grid pixel is
+/// a dot of it (a pixel, half a character): finer than the screen shows
+/// only costs tiles, which on a moving screen's wide scene far out were
+/// hundreds.
+pub fn width_px(output: &Output, screen: Option<&crate::paint::Screen>) -> usize {
     let (s, c) = output.bearing.to_radians().sin_cos();
-    let across_mm = output.width_mm * c.abs() + output.height_mm * s.abs();
-    ((across_mm * (1.0 + 2.0 * TERRAIN_MARGIN)) / MM_PER_PX).round().clamp(256.0, 4096.0) as usize
+    let across = output.width_mm * c.abs() + output.height_mm * s.abs();
+    let per_px = screen.map_or(MM_PER_PX, |s| s.dot());
+    ((across * (1.0 + 2.0 * TERRAIN_MARGIN)) / per_px).round().clamp(256.0, 4096.0) as usize
 }
 
 /// Where the grid lands in output millimetres: pixel (0, 0) at `(x0, y0)`,
