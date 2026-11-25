@@ -818,6 +818,43 @@ impl Grammar {
         self.sections.iter().flat_map(|(_, defs)| defs.iter())
     }
 
+    /// This graph with only what it shows: the defs that no `draw`, `paint`,
+    /// mask or clip reads, directly or through other defs, left out, so
+    /// nothing is fetched or computed for them (terrain no layer reads asks
+    /// for no elevation, a tile layer none reads for no tiles). Views keep
+    /// their own graphs whole.
+    pub fn reached(mut self) -> Grammar {
+        let target = |t: &Target| match &t.module {
+            Some(m) => self.module(m).map(Def::reference),
+            None => Some(t.name.clone()),
+        };
+        let mut todo: Vec<Name> = self
+            .draw
+            .iter()
+            .map(|d| &d.from)
+            .chain(self.paint.iter().map(|p| &p.from))
+            .chain(self.compose.masks.iter().map(|(_, m)| &m.from))
+            .filter_map(target)
+            .collect();
+        for clip in self.compose.clip.values().chain([&self.compose.clip_default]) {
+            if let Clip::Areas(names) = clip {
+                todo.extend(names.iter().cloned());
+            }
+        }
+        let mut reached = BTreeSet::new();
+        while let Some(name) = todo.pop() {
+            if let Some(def) = self.find(&name) {
+                if reached.insert(name) {
+                    todo.extend(def.op.refs());
+                }
+            }
+        }
+        for (_, defs) in &mut self.sections {
+            defs.retain(|d| reached.contains(&d.reference()));
+        }
+        self
+    }
+
     pub fn find(&self, name: &Name) -> Option<&Def> {
         self.defs(name.section).iter().find(|d| d.name == name.name)
     }

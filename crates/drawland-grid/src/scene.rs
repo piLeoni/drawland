@@ -480,7 +480,12 @@ pub fn grammar(grammar: &drawland_core::grammar::Grammar, view: &View) -> Result
     if !grammar.output.warp.is_empty() {
         return Err("a screen that moves is web Mercator, north up, with no warp".into());
     }
-    Ok((grammar, (lng, lat)))
+    // The scene serves views within half a zoom step of its own (`covers`):
+    // a layer shown at none of those zooms is left out, and with it what
+    // only it reads (the heights painted far out fetch no elevation near).
+    let zoom = view.frame().zoom;
+    grammar.paint.retain(|p| (p.shown.minzoom.is_none_or(|z| z <= zoom + 0.5)) && p.shown.maxzoom.is_none_or(|z| z > zoom - 0.5));
+    Ok((grammar.reached(), (lng, lat)))
 }
 
 /// A scene from its graph's layers (`grammar_run::paint` of [`grammar`]'s
