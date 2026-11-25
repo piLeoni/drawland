@@ -281,6 +281,24 @@ fn polygons(rings: &[terramask::Ring]) -> Vec<Polygon<f64>> {
 }
 
 /// Whether a tile feature (see [`Tiles::features`]) passes `filter`.
+/// Where each layer's features are in `tiles`, by layer (`LAYER_TAG`).
+pub fn by_layer(tiles: &[Feature]) -> std::collections::BTreeMap<&str, Vec<usize>> {
+    let mut out: std::collections::BTreeMap<&str, Vec<usize>> = std::collections::BTreeMap::new();
+    for (i, f) in tiles.iter().enumerate() {
+        if let Some(layer) = f.tag(LAYER_TAG) {
+            out.entry(layer).or_default().push(i);
+        }
+    }
+    out
+}
+
+/// The layers whose features `filter` can keep ([`keeps`] holds only for
+/// these): each rule reads one.
+pub fn layers_kept(filter: &Filter) -> impl Iterator<Item = &str> {
+    let mut seen: Vec<&str> = Vec::new();
+    filter.rules.iter().map(|r| r.layer.as_str()).filter(move |l| if seen.contains(l) { false } else { seen.push(l); true })
+}
+
 pub fn keeps(filter: &Filter, f: &Feature) -> bool {
     let tag = |k: &str| f.tag(k).unwrap_or("");
     f.element == Element::Tile && filter.keeps(tag(LAYER_TAG), tag("class"), tag("subclass"))

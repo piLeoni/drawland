@@ -98,37 +98,51 @@ impl ToDots {
     }
 }
 
-/// The dots of a `w` × `h` grid whose centres lie inside `area` (even-odd).
+/// The dots of a `w` × `h` grid whose centres lie inside `area`: each
+/// polygon scanned on its own (even-odd, so its holes stay open), the dots of
+/// all of them together. Polygons may overlap — a screen's fill of features'
+/// polygons is not merged first — and still cover what their union would.
 pub fn area_mask(area: &MultiPolygon<f64>, to: ToDots, w: usize, h: usize) -> Mask {
     let mut mask = Mask::new(w, h);
     let mut rows: Vec<Vec<f64>> = vec![Vec::new(); h];
-    let rings = area.0.iter().flat_map(|p| std::iter::once(p.exterior()).chain(p.interiors()));
-    for ring in rings {
-        let pts: Vec<(f64, f64)> = ring.0.iter().map(|&c| to.at(c)).collect();
-        for pair in pts.windows(2) {
-            let ((x0, y0), (x1, y1)) = (pair[0], pair[1]);
-            if y0 == y1 {
-                continue;
-            }
-            let (lo, hi) = if y0 < y1 { (y0, y1) } else { (y1, y0) };
-            // Rows whose centre y + 0.5 is in [lo, hi).
-            let first = (lo - 0.5).ceil().max(0.0) as i64;
-            let last = ((hi - 0.5).ceil() as i64 - 1).min(h as i64 - 1);
-            for row in first..=last {
-                let yc = row as f64 + 0.5;
-                let t = (yc - y0) / (y1 - y0);
-                rows[row as usize].push(x0 + t * (x1 - x0));
+    for polygon in &area.0 {
+        let (mut top, mut bottom) = (usize::MAX, 0);
+        for ring in std::iter::once(polygon.exterior()).chain(polygon.interiors()) {
+            let pts: Vec<(f64, f64)> = ring.0.iter().map(|&c| to.at(c)).collect();
+            for pair in pts.windows(2) {
+                let ((x0, y0), (x1, y1)) = (pair[0], pair[1]);
+                if y0 == y1 {
+                    continue;
+                }
+                let (lo, hi) = if y0 < y1 { (y0, y1) } else { (y1, y0) };
+                // Rows whose centre y + 0.5 is in [lo, hi).
+                let first = (lo - 0.5).ceil().max(0.0) as i64;
+                let last = ((hi - 0.5).ceil() as i64 - 1).min(h as i64 - 1);
+                if first > last {
+                    continue;
+                }
+                top = top.min(first as usize);
+                bottom = bottom.max(last as usize);
+                for row in first..=last {
+                    let yc = row as f64 + 0.5;
+                    let t = (yc - y0) / (y1 - y0);
+                    rows[row as usize].push(x0 + t * (x1 - x0));
+                }
             }
         }
-    }
-    for (row, xs) in rows.iter_mut().enumerate() {
-        xs.sort_by(f64::total_cmp);
-        for span in xs.chunks_exact(2) {
-            let a = (span[0] - 0.5).ceil().max(0.0) as i64;
-            let b = ((span[1] - 0.5).ceil() as i64).min(w as i64);
-            for x in a..b {
-                mask.set(x, row as i64);
+        if top > bottom {
+            continue;
+        }
+        for (row, xs) in rows.iter_mut().enumerate().take(bottom + 1).skip(top) {
+            xs.sort_by(f64::total_cmp);
+            for span in xs.chunks_exact(2) {
+                let a = (span[0] - 0.5).ceil().max(0.0) as i64;
+                let b = ((span[1] - 0.5).ceil() as i64).min(w as i64);
+                for x in a..b {
+                    mask.set(x, row as i64);
+                }
             }
+            xs.clear();
         }
     }
     mask
@@ -254,6 +268,21 @@ mod tests {
         let m = area_mask(&sq, ToDots { per_dot: 1.0 }, 6, 5);
         let got: Vec<(usize, usize)> = m.dots().collect();
         assert_eq!(got, vec![(1, 1), (2, 1), (3, 1), (1, 2), (2, 2), (3, 2)]);
+    }
+
+    #[test]
+    fn overlapping_polygons_cover_their_union_and_a_hole_stays_open() {
+        let sq = |x0: f64, y0: f64, x1: f64, y1: f64| polygon![(x: x0, y: y0), (x: x1, y: y0), (x: x1, y: y1), (x: x0, y: y1)];
+        let to = ToDots { per_dot: 1.0 };
+        // Two squares overlapping in the middle: even-odd over both at once
+        // would leave the overlap empty.
+        let two = MultiPolygon::new(vec![sq(0.0, 0.0, 4.0, 2.0), sq(2.0, 0.0, 6.0, 2.0)]);
+        assert_eq!(area_mask(&two, to, 8, 3).dots().count(), 12);
+        // A courtyard is open; another polygon over it fills it.
+        let ring = |x0: f64, y0: f64, x1: f64, y1: f64| sq(x0, y0, x1, y1).exterior().clone();
+        let yard = geo::Polygon::new(ring(0.0, 0.0, 6.0, 6.0), vec![ring(2.0, 2.0, 4.0, 4.0)]);
+        assert_eq!(area_mask(&MultiPolygon::new(vec![yard.clone()]), to, 7, 7).dots().count(), 32);
+        assert_eq!(area_mask(&MultiPolygon::new(vec![yard, sq(2.0, 2.0, 4.0, 4.0)]), to, 7, 7).dots().count(), 36);
     }
 
     #[test]

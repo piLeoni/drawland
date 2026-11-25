@@ -27,7 +27,7 @@ use crate::progress::{thousands, Level, Task};
 use crate::select::Selector;
 use geo::{Coord, LineString, MultiPolygon, Polygon};
 use rayon::prelude::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, thiserror::Error)]
 pub enum RunError {
@@ -469,6 +469,7 @@ fn run_graph(
         stroke_fonts: &inputs.stroke_fonts,
         warp,
         sources: &sources,
+        smoothed: Default::default(),
     };
     project.ok("");
     // Past the bent frame a mesh is only carried on (its edge move held), so
@@ -477,7 +478,9 @@ fn run_graph(
 
     crate::fill::clear_cover_cache();
     let _cover_guard = CoverCacheGuard;
-    let values = evaluate(grammar, &Found { osm: &features, tiles: &tiles, data: &data }, &engine, draw)?;
+    let unmerged = if matches!(want, Want::Paint(_)) { filled_only(grammar) } else { BTreeSet::new() };
+    let found = Found { osm: &features, tiles: &tiles, by_layer: crate::tiles::by_layer(&tiles), data: &data };
+    let values = evaluate(grammar, &found, &engine, draw, &unmerged)?;
     probe(draw, "areas+lines");
     let collect = match want {
         Want::Write => None,
@@ -540,6 +543,10 @@ fn data_key(source: &crate::grammar::DataSource) -> String {
 struct Found<'a> {
     osm: &'a [Feature],
     tiles: &'a [Feature],
+    /// Where each tile layer's features are in `tiles`, so a selection reads
+    /// only its own layers: a city's million buildings are not passed over
+    /// for its rivers.
+    by_layer: BTreeMap<&'a str, Vec<usize>>,
     /// Each dataset's features, by source.
     data: &'a BTreeMap<String, Vec<Feature>>,
 }
@@ -562,9 +569,20 @@ struct Engine<'a> {
     warp: &'a crate::warp::Warps,
     /// The SVG files fills may draw from, for a fill made early.
     sources: &'a Sources,
+    /// The elevation smoothed by each blur (px) asked, made once: an atlas's
+    /// bands all cut the same smoothed heights.
+    smoothed: std::sync::Mutex<BTreeMap<usize, std::sync::Arc<std::sync::OnceLock<crate::terrain::Grid>>>>,
 }
 
 impl Engine<'_> {
+    /// `grid` (the elevation) smoothed by `blur`, the first band to ask
+    /// making it for the rest.
+    fn smoothed(&self, grid: &crate::terrain::Grid, blur: f64) -> std::sync::Arc<std::sync::OnceLock<crate::terrain::Grid>> {
+        let cell = self.smoothed.lock().unwrap().entry(blur.round().max(0.0) as usize).or_default().clone();
+        cell.get_or_init(|| crate::terrain::smoothed(grid, blur));
+        cell
+    }
+
     /// lon/lat → output mm, warped: what every host feature went through.
     fn warp_project(&self, g: &geo::Geometry<f64>) -> geo::Geometry<f64> {
         let seen = self.projector.visible(g);
@@ -714,13 +732,46 @@ fn graticule_on_page(g: &crate::grammar::Graticule, within: &MultiPolygon<f64>, 
     })
 }
 
-/// Evaluate every non-fill def, in dependency order (waves).
+/// The features' polygons (`areas.polygons`) a screen only fills: read by
+/// no def, draw entry, mask or clip, only by paint entries that fill them.
+/// A screen scans each polygon on its own (`drawland_grid::raster`), so
+/// these are left unmerged: the same dots, without the union of every
+/// building of a dense city that would otherwise be most of a scene's time.
+fn filled_only(grammar: &Grammar) -> BTreeSet<Name> {
+    use crate::paint::Look;
+    let mut read: BTreeSet<Name> = grammar.all_defs().flat_map(|d| d.op.refs()).collect();
+    read.extend(grammar.draw.iter().map(|d| d.from.name.clone()));
+    read.extend(grammar.compose.masks.iter().map(|(_, m)| m.from.name.clone()));
+    for clip in grammar.compose.clip.values().chain([&grammar.compose.clip_default]) {
+        if let crate::grammar::Clip::Areas(names) = clip {
+            read.extend(names.iter().cloned());
+        }
+    }
+    for p in &grammar.paint {
+        if p.from.module.is_some() || !matches!(p.look.base(), Look::Fill(_)) {
+            read.insert(p.from.name.clone());
+        }
+    }
+    grammar.all_defs().filter(|d| matches!(d.op, Op::Polygons(_))).map(Def::reference).filter(|n| !read.contains(n)).collect()
+}
+
+/// Evaluate every non-fill def, in dependency order (waves); the polygons in
+/// `unmerged` (see [`filled_only`]) are gathered, not merged.
 fn evaluate(
     grammar: &Grammar,
     features: &Found,
     engine: &Engine,
     draw: &Task,
+    unmerged: &BTreeSet<Name>,
 ) -> Result<BTreeMap<Name, Value>, RunError> {
+    let eval = |name: &Name, op: &Op, done: &BTreeMap<Name, Value>| match op {
+        Op::Polygons(of) if unmerged.contains(name) => {
+            let feats = done.get(of).ok_or_else(|| format!("{of} is missing"))?.features(of).map_err(|e| e.to_string())?;
+            let polys = feats.iter().flat_map(|f| geom::polygons(&f.geometry)).filter(|p| p.exterior().0.len() >= 4).collect();
+            Ok(Value::Area(MultiPolygon::new(polys)))
+        }
+        _ => eval_op(op, done, features, engine),
+    };
     let mut done: BTreeMap<Name, Value> = BTreeMap::new();
     // Fills are made later, in their group, a batch at a time; only a fill
     // another def reads (a clearance buffered round a hatch) is made here too.
@@ -753,7 +804,7 @@ fn evaluate(
             let name = ready.into_iter().next().unwrap();
             let def = grammar.find(&name).expect("ready names come from the grammar");
             task.step(done.len() as u64, &name.to_string());
-            let value = eval_op(&def.op, &done, features, engine).map_err(|e| {
+            let value = eval(&name, &def.op, &done).map_err(|e| {
                 task.log(Level::Error, &format!("{name}: {e}"));
                 RunError::Plan(format!("{}: {e}", def.label()))
             })?;
@@ -766,8 +817,7 @@ fn evaluate(
                 .par_iter()
                 .map(|name| {
                     let def = grammar.find(name).expect("ready names come from the grammar");
-                    let res = eval_op(&def.op, &done, features, engine)
-                        .map_err(|e| (e, def.label()));
+                    let res = eval(name, &def.op, &done).map_err(|e| (e, def.label()));
                     (name.clone(), res)
                 })
                 .collect();
@@ -828,7 +878,9 @@ fn eval_op<'a>(
         // ---- features ------------------------------------------------------
         Op::Select(sel) => Value::Features(select(sel, features.osm)),
         Op::TileSelect(t) => {
-            Value::Features(features.tiles.iter().filter(|f| crate::tiles::keeps(&t.filter, f)).cloned().collect())
+            let mut at: Vec<usize> = crate::tiles::layers_kept(&t.filter).filter_map(|l| features.by_layer.get(l)).flatten().copied().collect();
+            at.sort_unstable();
+            Value::Features(at.into_iter().map(|i| &features.tiles[i]).filter(|f| crate::tiles::keeps(&t.filter, f)).cloned().collect())
         }
         Op::DataSelect(source @ (crate::grammar::DataSource::Url(_) | crate::grammar::DataSource::Json(_))) => {
             Value::Features(features.data.get(&data_key(source)).cloned().unwrap_or_default())
@@ -965,10 +1017,11 @@ fn eval_op<'a>(
             // burin is told not to blur again, so a band's edge is exactly the
             // contour `features.contours` traces at that height with the same blur.
             let blur = t.style.get("input_blur").and_then(|v| v.as_f64()).unwrap_or(0.0);
-            let smooth = crate::terrain::smoothed(grid, blur);
+            let smooth = engine.smoothed(grid, blur);
+            let smooth = smooth.get().expect("made by Engine::smoothed");
             let mut once = t.clone();
             once.style.insert("input_blur".into(), serde_json::json!(0));
-            let drawing = crate::terrain::draw(&smooth, &once)?;
+            let drawing = crate::terrain::draw(smooth, &once)?;
             let band = crate::terrain::fill_area(&drawing, &grid.placed(engine.projector));
             let keep = match &t.in_area {
                 Some(n) => area(n)?.clone(),
@@ -1900,6 +1953,38 @@ mod tests {
         assert!(matches!(&layers[0].shape, PaintShape::Area(a) if !a.0.is_empty()));
         assert!(matches!(&layers[1].shape, PaintShape::Lines(l) if l.len() == 1));
         assert_eq!(layers[1].halo, crate::paint::Halo(1, 1));
+    }
+
+    #[test]
+    fn a_screen_leaves_polygons_it_only_fills_unmerged() {
+        let grammar = from_yaml(
+            "output: { screen: { kind: bitmap, width: 40, height: 20 } }\n\
+             $features:\n  b: { osm_select: { building: yes } }\n\
+             $areas:\n  page: { engine_frame: {} }\n  filled: { tools_polygons: $features.b }\n  cut: { tools_polygons: $features.b }\n  \
+             rest: { tools_difference: { base: $areas.page, cut: [$areas.cut] } }\n\
+             paint:\n  - { id: filled, from: $areas.filled, fill: { pattern: solid } }\n  - { id: cut, from: $areas.cut, fill: { pattern: solid } }\n  \
+             - { id: rest, from: $areas.rest, fill: { tone: 0.5 } }\n",
+        )
+        .unwrap();
+        let square = |x: f64| Feature {
+            element: crate::osm::Element::Way,
+            id: 1,
+            tags: [("building", "yes")].into_iter().map(|(k, v)| (k.into(), v.into())).collect(),
+            geometry: geo::Geometry::Polygon(geo::Polygon::new(
+                geo::LineString::from(vec![(x, -0.0001), (x + 0.0002, -0.0001), (x + 0.0002, 0.0001), (x, 0.0001), (x, -0.0001)]),
+                vec![],
+            )),
+        };
+        let output = Output::new(&grammar.output, (0.0, 0.0));
+        let empty = BTreeMap::new();
+        let inputs = Inputs { features: vec![square(0.0), square(0.0001)], tiles: vec![], sources: &empty, terrain: None, memory_budget: None, google_fonts: BTreeMap::new(), stroke_fonts: BTreeMap::new(), data: BTreeMap::new(), views: Vec::new() };
+        let layers = paint(&grammar, &output, inputs, &Task::begin(&(), "t", None, "t", 0, "")).unwrap();
+        let parts = |id: &str| match &layers.iter().find(|l| l.id == id).unwrap().shape {
+            PaintShape::Area(a) => a.0.len(),
+            _ => panic!("{id} is an area"),
+        };
+        assert_eq!(parts("filled"), 2, "only filled: the two overlapping squares as they are");
+        assert_eq!(parts("cut"), 1, "read by a difference too: merged");
     }
 
     #[test]
