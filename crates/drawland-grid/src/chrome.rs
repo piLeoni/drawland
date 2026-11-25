@@ -9,6 +9,7 @@ use drawland_core::paint::ScreenKind;
 
 pub const REPO: &str = "https://github.com/piLeoni/drawland";
 pub const DOCS: &str = "https://draw.land/docs";
+pub const EDITOR: &str = "https://draw.land/draw";
 
 /// What the interface shows and how: the host keeps it, actions change it.
 #[derive(Clone, Debug, PartialEq)]
@@ -266,7 +267,13 @@ pub fn model(ui: &Ui, styles: &[Style], now: &Now, host: Host) -> Model {
 
     Model {
         brand: "draw.land".into(),
-        links: vec![Button::new("map", "none").on(true), Button::new("docs", format!("link:{DOCS}"))],
+        // The site's bar, as the editor and the docs have it: the editor, the
+        // docs, and this page lit.
+        links: vec![
+            Button::new("draw", format!("link:{EDITOR}")),
+            Button::new("docs", format!("link:{DOCS}")),
+            Button::new(if bitmap { "pixel" } else { "terminal" }, "none").on(true),
+        ],
         menus,
         right: vec![Button::new("GitHub ↗", format!("link:{REPO}"))],
         open: ui.open.clone(),

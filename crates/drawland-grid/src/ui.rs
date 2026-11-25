@@ -35,8 +35,6 @@ pub enum Role {
     Rule,
     /// A key's letter: the theme's accent.
     Accent,
-    /// The site's name on the bar: on the accent.
-    Brand,
     /// The divider between the choices of one segmented control.
     Seam,
     /// The column's ground, under its cards: a pixel pattern on 1 bit.
@@ -292,7 +290,7 @@ impl Chrome {
             [(true, true, true), (true, true, false), (true, false, false), (false, false, false)].into_iter().find(|&(b, l, r)| fits(b, l, r)).unwrap_or((false, false, false));
         let mut x = 1;
         if brand > 0 && show_brand {
-            x += self.write(x, 0, &format!(" {} ", model.brand), Role::Brand, w) + GAP;
+            x += self.write(x, 0, &format!(" {} ", model.brand), Role::Bar, w) + GAP;
         }
         if show_links {
             for b in &model.links {
@@ -706,7 +704,6 @@ impl Palette {
             Role::Dim => (self.mix(0.5), self.panel()),
             Role::Rule => (self.mix(0.22), self.panel()),
             Role::Accent => (self.accent, self.panel()),
-            Role::Brand => (self.paper, self.accent),
         }
     }
 
@@ -779,7 +776,7 @@ impl<'a> Pixels<'a> {
             return Some(x == 0 || (py % 2 == 0 && (px + py / 2 * 2) % 4 == 0));
         }
         Some(match role {
-            Role::On | Role::Brand => !ink,
+            Role::On => !ink,
             // The column's ground: one pixel in eight, staggered row to row,
             // only where no line is drawn.
             Role::Ground => ink || (ch == ' ' && py % 2 == 0 && (px + py / 2 * 2) % 4 == 0),
@@ -924,7 +921,7 @@ mod tests {
     fn model() -> Model {
         Model {
             brand: "draw.land".into(),
-            links: vec![Button::new("map", "link:/").on(true), Button::new("docs", "link:/docs")],
+            links: vec![Button::new("draw", "link:/draw"), Button::new("docs", "link:/docs"), Button::new("pixel", "none").on(true)],
             menus: vec![
                 Menu {
                     id: "style".into(),
@@ -960,28 +957,28 @@ mod tests {
 
     #[test]
     fn the_bar_holds_links_left_menus_and_github_right() {
-        let c = Chrome::lay(&model(), 80, 24);
+        let c = Chrome::lay(&model(), 96, 24);
         let bar = row(&c, 0);
         // A cell of room at each end, two between things.
-        assert!(bar.starts_with("  draw.land    map    docs   │   style terminal ▾ "), "{bar}");
+        assert!(bar.starts_with("  draw.land    draw    docs    pixel   │   style terminal ▾ "), "{bar}");
         assert!(bar.trim_end().ends_with("theme ink ▾    GitHub ↗"), "{bar}");
         assert_eq!(c.cell(0, 0), Some((' ', Role::Bar)));
-        assert_eq!(c.cell(1, 0), Some((' ', Role::Brand)));
-        assert_eq!(c.cell(col(&c, 0, "map") - 1, 0), Some((' ', Role::On)), "the page shown is inverse");
+        assert_eq!(c.cell(1, 0), Some((' ', Role::Bar)), "the site's name plain, as the editor's bar has it");
+        assert_eq!(c.cell(col(&c, 0, "pixel") - 1, 0), Some((' ', Role::On)), "the page shown is inverse");
         assert_eq!(c.cell(col(&c, 0, "style"), 0), Some(('s', Role::Accent)), "a menu's key in the accent");
         assert_eq!(c.hit(col(&c, 0, "docs"), 0), Some("link:/docs"));
         let status = row(&c, 23);
         assert!(status.contains("45.43750, 12.33580 │ 8 m a character") && status.contains("s style  p panel"), "{status}");
         // The map shows everywhere else but the tools.
         assert_eq!(c.cell(10, 10), None);
-        assert_eq!(c.hit(78 - 2, 2), Some("column"), "{}", row(&c, 2));
+        assert_eq!(c.hit(96 - 4, 2), Some("column"), "{}", row(&c, 2));
     }
 
     #[test]
     fn a_menu_drops_down_under_its_label_and_its_options_are_pressed() {
         let mut m = model();
         m.open = Some("style".into());
-        let c = Chrome::lay(&m, 80, 24);
+        let c = Chrome::lay(&m, 96, 24);
         let at = col(&c, 0, "style terminal") - 1;
         assert_eq!(c.cell(at, 1), Some(('┌', Role::Rule)), "{}", row(&c, 1));
         assert!(row(&c, 2).contains(" • terminal"), "{}", row(&c, 2));
@@ -1061,9 +1058,9 @@ mod tests {
         let p = Pixels::new(&c, font);
         assert_eq!(p.at(150, 11), Some(true), "the rule under the bar");
         assert_eq!(p.at(100, 5 * 12), None, "the map");
-        // The site's name and the page shown are inverse: their padding is ink.
-        assert_eq!(p.at(8, 5), Some(true));
-        assert_eq!(p.at((col(&c, 0, "map") - 1) * 6 + 2, 5), Some(true));
+        // The site's name is plain, the page shown inverse: its padding is ink.
+        assert_eq!(p.at(8, 5), Some(false));
+        assert_eq!(p.at((col(&c, 0, "pixel") - 1) * 6 + 2, 5), Some(true));
     }
 
     #[test]
@@ -1074,12 +1071,13 @@ mod tests {
         let font = crate::font::font("spleen-6x12").unwrap();
         let p = Pixels::new(&c, font);
         assert_eq!(c.top, 2);
-        assert_eq!(p.at(150, 23), Some(true), "the rule under both rows");
-        assert_eq!(p.at(150, 11), Some(false), "no rule between them");
-        // The brand's inverse box runs the bar's height; its letters sit six
-        // pixels down, in the middle of the 24.
-        assert!((0..24).all(|y| p.at(1 * 6, y) == Some(true)), "the brand's box, all the way down");
-        let ink_rows: Vec<usize> = (0..24).filter(|&y| (6..60).any(|x| p.at(x, y) == Some(false))).collect();
+        assert_eq!(p.at(360, 23), Some(true), "the rule under both rows");
+        assert_eq!(p.at(360, 11), Some(false), "no rule between them");
+        // The page shown is an inverse box the bar's height; its letters sit
+        // six pixels down, in the middle of the 24.
+        let x0 = (col(&c, 0, "pixel") - 1) * 6;
+        assert!((0..24).all(|y| p.at(x0, y) == Some(true)), "the page's box, all the way down");
+        let ink_rows: Vec<usize> = (0..24).filter(|&y| (x0 + 6..x0 + 36).any(|x| p.at(x, y) == Some(false))).collect();
         assert!(ink_rows.first().is_some_and(|&y| y >= 6) && ink_rows.last().is_some_and(|&y| y < 18), "{ink_rows:?}");
         // The status line too: two rows at the foot, its rule on top, its
         // words in the middle, clear of the rule.
