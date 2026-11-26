@@ -448,13 +448,18 @@ impl Chrome {
             }
         }
         self.zone(x0, top, cw, bottom - top, "none");
-        // The header, fixed: what it is, and × to close it.
-        self.fill(x0 + 1, top, cw - 1, 1, Role::Panel);
-        self.write(x0 + 2, top, "settings", Role::Dim, self.width - 1);
-        self.button(self.width - 4, top, &Button::new("×", "column"), Role::Panel, self.width);
+        // Beside the map its tab on the edge closes it; a sheet over the
+        // whole screen has a row of its own with × to close it.
+        let head = if x0 == 0 {
+            self.fill(x0 + 1, top, cw - 1, 1, Role::Panel);
+            self.button(self.width - 4, top, &Button::new("×", "column"), Role::Panel, self.width);
+            2
+        } else {
+            1
+        };
         // The sections laid out whole on a sheet, then the part in view.
         let sheet = Chrome::sheet(lines, self.width, x0);
-        let (view_top, view) = (top + 2, bottom.saturating_sub(top + 2));
+        let (view_top, view) = (top + head, bottom.saturating_sub(top + head));
         let most = sheet.height.saturating_sub(view);
         self.scroll = scroll.min(most);
         for vy in self.scroll..(self.scroll + view).min(sheet.height) {
@@ -1007,12 +1012,11 @@ mod tests {
         assert_eq!(c.cell(x0 - 3, mid - 1), Some(('┌', Role::Rule)), "framed");
         assert_eq!(c.hit(x0 - 1, mid + 1), Some("column"));
         assert_eq!(c.cards.len(), 1, "the section a card");
-        assert!(row(&c, 1).contains("settings") && row(&c, 1).contains(" × "), "{}", row(&c, 1));
-        assert_eq!(c.hit(89 - 2, 1), Some("column"), "× closes it");
-        assert!(row(&c, 4).contains("SCREEN ──"), "{}", row(&c, 4));
-        assert!(row(&c, 5).contains(" 10 │ 12 "), "one segmented control: {}", row(&c, 5));
-        assert_eq!(c.cell(col(&c, 5, "│ 12"), 5), Some(('│', Role::Seam)));
-        assert_eq!(c.hit(x0 + 5, 5), Some("size:10"));
+        assert!(!row(&c, 1).contains('×'), "beside the map its tab closes it, no header: {}", row(&c, 1));
+        assert!(row(&c, 3).contains("SCREEN ──"), "{}", row(&c, 3));
+        assert!(row(&c, 4).contains(" 10 │ 12 "), "one segmented control: {}", row(&c, 4));
+        assert_eq!(c.cell(col(&c, 4, "│ 12"), 4), Some(('│', Role::Seam)));
+        assert_eq!(c.hit(x0 + 5, 4), Some("size:10"));
     }
 
     #[test]
@@ -1029,6 +1033,7 @@ mod tests {
         m.column = Some(vec![Line::Head("place".into()), Line::Text("45.43750, 12.33580".into())]);
         let c = Chrome::lay(&m, 46, 50);
         assert_eq!(c.free, 46);
+        assert_eq!(c.hit(43, 1), Some("column"), "a sheet's × closes it: {}", row(&c, 1));
         assert!((1..10).any(|y| row(&c, y).contains("45.43750, 12.33580")), "the card's line whole");
     }
 

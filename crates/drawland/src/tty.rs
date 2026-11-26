@@ -262,8 +262,8 @@ pub fn run(drawer: &Drawer, path: &Path, place: &Place) -> Result<(), String> {
         for event in term.events_within(if asked.is_some() { 100 } else { -1 }) {
             use terminal::Event::*;
             let mut action: Option<String> = None;
-            // A search being typed takes the keys: Enter looks it up and
-            // goes to the first place found, Esc stops typing.
+            // A search being typed takes the keys: Enter looks it up, the
+            // places found listed to choose from; Esc stops typing.
             if ui.typing {
                 match event {
                     Key(c) => {
@@ -285,13 +285,12 @@ pub fn run(drawer: &Drawer, path: &Path, place: &Place) -> Result<(), String> {
                             Ok(found) => (found, None),
                             Err(e) => (Vec::new(), Some(e)),
                         };
-                        action = ui.found.first().map(|m| m.action());
+                        continue;
                     }
                     _ => {}
                 }
             }
             match event {
-                _ if action.is_some() => {}
                 Quit => return Ok(()),
                 Key('q') if ui.open.is_none() => return Ok(()),
                 Escape if ui.open.is_some() => {
@@ -347,8 +346,10 @@ pub fn run(drawer: &Drawer, path: &Path, place: &Place) -> Result<(), String> {
             let (verb, arg) = action.split_once(':').unwrap_or((&action, ""));
             match verb {
                 "zoom" => zoom += arg.parse::<f64>().unwrap_or(0.0),
-                // A place found: the map on it, fitted to its box.
+                // A place chosen: the map on it, fitted to its box, the search
+                // done with.
                 "go" => {
+                    (ui.query, ui.found, ui.note) = (String::new(), Vec::new(), None);
                     if let Some(m) = chrome::Match::from_action(arg) {
                         (lng, lat) = (m.lng, m.lat.clamp(-85.0, 85.0));
                         let units = (drawn.grammar.output.width.0, drawn.grammar.output.height.0);

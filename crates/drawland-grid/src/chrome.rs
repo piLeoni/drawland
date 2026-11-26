@@ -335,12 +335,9 @@ pub fn model(ui: &Ui, styles: &[Style], now: &Now, host: Host) -> Model {
             style.push(Button::new("reload", "reload"));
         }
         lines.push(Line::Choice("style".into(), style));
+        lines.push(Line::Blank);
         lines.push(Line::Choice("names".into(), vec![Button::new("on", "names:on").on(ui.names), Button::new("off", "names:off").on(!ui.names)]));
-        if sized {
-            let size = ui.size_in(bitmap);
-            let name = if bitmap { "pixel" } else { "font" };
-            lines.push(Line::Choice(name.into(), sizes.iter().map(|&s| Button::new(size_label(s), format!("size:{s}")).on(s == size)).collect()));
-        }
+        // The size is the bar's menu alone.
         lines
     });
 
