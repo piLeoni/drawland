@@ -183,6 +183,45 @@ impl Http {
         Ok((coord("lon")?, coord("lat")?))
     }
 
+    /// Where it caches, and whether it may use the network.
+    pub fn settings(&self) -> crate::Settings {
+        crate::Settings { cache: self.cache.clone(), offline: self.offline, refresh: self.refresh }
+    }
+
+    /// Up to `limit` Nominatim matches for `query`: each its name (the first
+    /// two parts of its address), `(lat, lng)` and box (south, north, west, east).
+    pub fn search(&self, query: &str, limit: usize) -> Result<Vec<(String, f64, f64, [f64; 4])>, String> {
+        // Asked for twice as many, as several read the same and are kept once.
+        let ask = (2 * limit).to_string();
+        let params = [("format", "jsonv2"), ("limit", ask.as_str()), ("q", query)];
+        let url = get_url(NOMINATIM_URL, &params);
+        let text = self.fetch(&url, "nominatim", |agent| {
+            agent.get(&url).header("User-Agent", USER_AGENT).call()?.body_mut().read_to_string()
+        })?;
+        let results: Vec<serde_json::Value> =
+            serde_json::from_str(&text).map_err(|e| format!("nominatim: unexpected response: {e}"))?;
+        let number = |v: &serde_json::Value| v.as_str().and_then(|s| s.parse().ok()).or_else(|| v.as_f64());
+        Ok(results
+            .iter()
+            .filter_map(|r| {
+                let (lat, lng) = (number(&r["lat"])?, number(&r["lon"])?);
+                let b: Vec<f64> = r["boundingbox"].as_array()?.iter().filter_map(number).collect();
+                let bbox = if b.len() == 4 { [b[0], b[1], b[2], b[3]] } else { [lat, lat, lng, lng] };
+                let name = r["display_name"].as_str()?.split(',').map(str::trim).take(2).collect::<Vec<_>>().join(", ");
+                Some((name, lat, lng, bbox))
+            })
+            // A place's several objects (its square, its node) read the same: once.
+            .fold(Vec::new(), |mut out: Vec<(String, f64, f64, [f64; 4])>, m| {
+                if !out.iter().any(|o| o.0 == m.0) {
+                    out.push(m);
+                }
+                out
+            })
+            .into_iter()
+            .take(limit)
+            .collect())
+    }
+
     /// A GeoJSON dataset by URL (`features.geojson`), cached in
     /// `<cache>/data/<sha1 of the url>.geojson`. Live feeds go stale, so a
     /// stored copy is used for [`DATA_MAX_AGE_S`] only (`--offline`: any age;

@@ -122,10 +122,11 @@ pub fn run(drawer: &Drawer, path: &Path, place: &Place, port: u16) -> Result<(),
     let (want, wanted) = mpsc::channel::<(usize, Ask)>();
     {
         let styles = styles.clone();
+        let settings = drawer.settings();
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
-                let (styles, want, page) = (styles.clone(), want.clone(), page.clone());
-                std::thread::spawn(move || serve(stream, &styles, &want, &page));
+                let (styles, want, page, settings) = (styles.clone(), want.clone(), page.clone(), settings.clone());
+                std::thread::spawn(move || serve(stream, &styles, &want, &page, &settings));
             }
         });
     }
@@ -224,7 +225,7 @@ struct Request {
 }
 
 /// One connection's requests, kept alive.
-fn serve(stream: TcpStream, styles: &Styles, want: &mpsc::Sender<(usize, Ask)>, page: &str) {
+fn serve(stream: TcpStream, styles: &Styles, want: &mpsc::Sender<(usize, Ask)>, page: &str, settings: &crate::Settings) {
     let Ok(mut out) = stream.try_clone() else { return };
     let mut reader = BufReader::new(stream);
     while let Some(req) = request(&mut reader) {
@@ -239,6 +240,7 @@ fn serve(stream: TcpStream, styles: &Styles, want: &mpsc::Sender<(usize, Ask)>, 
             "/source" if req.post => save(styles, &q, &req.body).unwrap_or_else(failed),
             "/source" => source(styles, &q).unwrap_or_else(failed),
             "/reload" => reload(styles, &q).unwrap_or_else(failed),
+            "/search" => search(&q, settings).unwrap_or_else(failed),
             _ => Reply::status("404 Not Found", "text/plain", b"not here".to_vec()),
         };
         if reply.send(&mut out).is_err() {
@@ -406,6 +408,7 @@ fn chrome(styles: &Styles, q: &Query) -> Result<Reply, String> {
     }
     ui.names = names_shown(q);
     ui.scroll = q.number("scroll").unwrap_or(0.0).max(0.0) as usize;
+    ui.search_from(|k| q.get(k));
     let (w, h) = ((q.number("w")? as usize).clamp(1, 4096), (q.number("h")? as usize).clamp(1, 4096));
     let error = q.get("error").filter(|e| !e.is_empty());
     let now = Now {
@@ -425,6 +428,15 @@ fn chrome(styles: &Styles, q: &Query) -> Result<Reply, String> {
     let model = chrome::model(&ui, &list, &now, Host::Page);
     let body = chrome::page(&ui, &model, kind, w, h);
     Ok(Reply::ok("application/json", body.to_string().into_bytes()))
+}
+
+/// Places matching `q`, for the page's search: `[[name, lat, lng, south,
+/// north, west, east], …]`.
+fn search(q: &Query, settings: &crate::Settings) -> Result<Reply, String> {
+    let text = q.get("q").unwrap_or_default();
+    let found = Drawer::new(settings.clone()).search(&text, chrome::SEARCH_LIMIT)?;
+    let rows: Vec<serde_json::Value> = found.iter().map(|m| serde_json::json!([m.name, m.lat, m.lng, m.bbox[0], m.bbox[1], m.bbox[2], m.bbox[3]])).collect();
+    Ok(Reply::ok("application/json", serde_json::Value::Array(rows).to_string().into_bytes()))
 }
 
 /// Whether a page shows the map's names (`names=off` hides them).

@@ -10,6 +10,45 @@ use drawland_core::paint::ScreenKind;
 pub const REPO: &str = "https://github.com/piLeoni/drawland";
 pub const DOCS: &str = "https://draw.land/docs";
 pub const EDITOR: &str = "https://draw.land/draw";
+pub const SITE: &str = "https://draw.land/";
+
+/// The places a screen's search shows.
+pub const SEARCH_LIMIT: usize = 5;
+
+/// A place a search found: its name, where it is, and its box (south,
+/// north, west, east, degrees), which the map is fitted to ([`fit`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Match {
+    pub name: String,
+    pub lat: f64,
+    pub lng: f64,
+    pub bbox: [f64; 4],
+}
+
+impl Match {
+    /// Its action: `go:lat,lng,south,north,west,east`.
+    pub fn action(&self) -> String {
+        let [s, n, w, e] = self.bbox;
+        format!("go:{},{},{s},{n},{w},{e}", self.lat, self.lng)
+    }
+
+    /// A match from its action's argument.
+    pub fn from_action(arg: &str) -> Option<Match> {
+        let v: Vec<f64> = arg.split(',').map(|x| x.parse().ok()).collect::<Option<_>>()?;
+        let [lat, lng, s, n, w, e] = v[..] else { return None };
+        Some(Match { name: String::new(), lat, lng, bbox: [s, n, w, e] })
+    }
+}
+
+/// The scale (mm a unit) that shows `bbox` (south, north, west, east) on a
+/// screen `units` across and down, with room round it: no nearer than a
+/// metre a unit, a building found shown with its street.
+pub fn fit(bbox: [f64; 4], lat: f64, units: (f64, f64)) -> f64 {
+    let [s, n, w, e] = bbox;
+    let across = (e - w).abs() * 111_320.0 * lat.to_radians().cos();
+    let down = (n - s).abs() * 110_574.0;
+    (1.25 * 1000.0 * (across / units.0.max(1.0)).max(down / units.1.max(1.0))).max(1000.0)
+}
 
 /// What the interface shows and how: the host keeps it, actions change it.
 #[derive(Clone, Debug, PartialEq)]
@@ -32,6 +71,12 @@ pub struct Ui {
     pub names: bool,
     /// The rows the column is scrolled by.
     pub scroll: usize,
+    /// The search: what is typed, whether it is being typed (keys go to it),
+    /// the places it found, and a word on it (looking, nothing found).
+    pub query: String,
+    pub typing: bool,
+    pub found: Vec<Match>,
+    pub note: Option<String>,
 }
 
 impl Ui {
@@ -61,6 +106,10 @@ impl Ui {
             sizes: Vec::new(),
             names: true,
             scroll: 0,
+            query: String::new(),
+            typing: false,
+            found: Vec::new(),
+            note: None,
         }
     }
 
@@ -77,6 +126,11 @@ impl Ui {
             "style" => self.style = arg.into(),
             "size" => self.size = arg.parse().ok(),
             "names" => self.names = arg != "off",
+            // The search field pressed (or `/`): keys type in it, the column open.
+            "search" => {
+                self.typing = true;
+                self.column = true;
+            }
             // Relative, rows: held to what the column has when it is laid out.
             "scroll" => self.scroll = self.scroll.saturating_add_signed(arg.parse().unwrap_or(0)),
             "none" => {
@@ -88,6 +142,17 @@ impl Ui {
         true
     }
 
+    /// The search as a page tells it (`/chrome`'s `query`, `typing=1`, the
+    /// places found as `/search` answered them, `[[name, lat, lng, south,
+    /// north, west, east], …]`, and `note`), each read by `get`.
+    pub fn search_from(&mut self, get: impl Fn(&str) -> Option<String>) {
+        self.query = get("query").unwrap_or_default();
+        self.typing = get("typing").as_deref() == Some("1");
+        self.note = get("note").filter(|n| !n.is_empty());
+        let found: Vec<(String, f64, f64, f64, f64, f64, f64)> = get("found").and_then(|f| serde_json::from_str(&f).ok()).unwrap_or_default();
+        self.found = found.into_iter().map(|(name, lat, lng, s, n, w, e)| Match { name, lat, lng, bbox: [s, n, w, e] }).collect();
+    }
+
     /// A key's action, `None` for keys the interface leaves to the host.
     pub fn key(&self, key: char) -> Option<String> {
         Some(match key {
@@ -96,6 +161,7 @@ impl Ui {
             'f' => "open:size".into(),
             'p' | '\\' => "column".into(),
             'n' => format!("names:{}", if self.names { "off" } else { "on" }),
+            '/' => "search".into(),
             _ => return None,
         })
     }
@@ -132,9 +198,9 @@ pub enum Host {
     /// `drawland serve`: a page; its sizes and its window or screen fit.
     Page,
     /// draw.land's `/pixel` and `/terminal`: a page as `drawland serve`'s,
-    /// but a bitmap is at the coarsest pixel its window allows
-    /// ([`Ui::coarsest`]), with no size to choose and no column: what the
-    /// column would hold is on the bar (names, edit) and the status line.
+    /// its bar only draw.land (back to the site), its styles not files (no
+    /// `reload`); a bitmap at the coarsest pixel its window allows
+    /// ([`Ui::coarsest`]), with no size to choose.
     Site,
 }
 
@@ -180,8 +246,9 @@ pub const PIXEL_SIZES: &[u32] = &[1, 2, 3, 4, 6, 8];
 /// The interface for `ui`, the styles there are, and the map `now`.
 pub fn model(ui: &Ui, styles: &[Style], now: &Now, host: Host) -> Model {
     let bitmap = now.kind == ScreenKind::Bitmap;
-    // A bitmap on the site: one size, no column, all on the bar.
-    let plain = host == Host::Site && bitmap;
+    let site = host == Host::Site;
+    // A size to choose: on a page, but not a bitmap on the site.
+    let sized = host.page() && !(site && bitmap);
     let mut menus = vec![Menu {
         id: "style".into(),
         title: "style".into(),
@@ -197,7 +264,7 @@ pub fn model(ui: &Ui, styles: &[Style], now: &Now, host: Host) -> Model {
     let sizes: Vec<u32> = all.iter().copied().filter(|s| ui.sizes.is_empty() || ui.sizes.contains(s)).collect();
     let sizes: &[u32] = if sizes.is_empty() { &all[..1] } else { &sizes };
     let size_label = |s: u32| if bitmap { format!("×{s}") } else { format!("{s}px") };
-    if host.page() && !plain {
+    if sized {
         let size = ui.size_in(bitmap);
         menus.push(Menu {
             id: "size".into(),
@@ -238,80 +305,66 @@ pub fn model(ui: &Ui, styles: &[Style], now: &Now, host: Host) -> Model {
             s
         }
     };
-    let panel = if plain { ("n", "names") } else { ("p", "panel") };
-    let mut keys: Vec<(String, String)> = [("s", "style"), ("t", "theme"), panel, ("e", "edit")].iter().map(|(k, d)| (k.to_string(), d.to_string())).collect();
+    let mut keys: Vec<(String, String)> =
+        [("/", "search"), ("s", "style"), ("t", "theme"), ("n", "names"), ("p", "panel"), ("e", "edit")].iter().map(|(k, d)| (k.to_string(), d.to_string())).collect();
     if host == Host::Terminal {
         keys.push(("q".into(), "quit".into()));
     }
 
-    let column = (ui.column && !plain).then(|| {
+    // Two cards: finding a place, and the map as it is shown.
+    let column = ui.column.then(|| {
         let mut lines = vec![
-            Line::Head("place".into()),
-            Line::Text(place.clone()),
-            Line::Dim(scale.clone()),
-            Line::Blank,
-            Line::Row(vec![Button::new(" + ", "zoom:1"), Button::new(" − ", "zoom:-1")]),
-            Line::Blank,
-            Line::Head("style".into()),
-            Line::Text(ui.style.clone()),
+            Line::Head("search".into()),
+            Line::Field { text: ui.query.clone(), hint: "/ a place".into(), action: "search".into(), typing: ui.typing },
         ];
+        if let Some(note) = &ui.note {
+            lines.push(Line::Dim(note.clone()));
+        }
+        for m in &ui.found {
+            lines.push(Line::Pick(Button::new(&m.name, m.action())));
+        }
+        lines.push(Line::Head("map".into()));
+        lines.push(Line::Text(place.clone()));
+        lines.push(Line::Dim(scale.clone()));
+        lines.push(Line::Blank);
         if let Some(s) = styles.iter().find(|s| s.name == ui.style && !s.file.is_empty()) {
             lines.push(Line::Dim(s.file.clone()));
         }
-        lines.push(Line::Blank);
-        lines.push(Line::Row(vec![Button::new("edit", "edit"), Button::new("reload", "reload")]));
-        lines.push(Line::Blank);
-        lines.push(Line::Head("names".into()));
-        lines.push(Line::Blank);
-        lines.push(Line::Row(vec![
-            Button::new("on", "names:on").on(ui.names),
-            Button::new("off", "names:off").on(!ui.names),
-        ]));
-        lines.push(Line::Blank);
-        if host.page() {
+        let mut style = vec![Button::new("edit", "edit")];
+        if !site {
+            style.push(Button::new("reload", "reload"));
+        }
+        lines.push(Line::Choice("style".into(), style));
+        lines.push(Line::Choice("names".into(), vec![Button::new("on", "names:on").on(ui.names), Button::new("off", "names:off").on(!ui.names)]));
+        if sized {
             let size = ui.size_in(bitmap);
-            lines.push(Line::Head(if bitmap { "pixel" } else { "font" }.into()));
-            lines.push(Line::Blank);
-            lines.push(Line::Row(sizes.iter().map(|&s| Button::new(size_label(s), format!("size:{s}")).on(s == size)).collect()));
-            lines.push(Line::Blank);
-        }
-        lines.push(Line::Head("keys".into()));
-        let mut table = vec![("arrows hjkl", "move"), ("+ −", "zoom"), ("s", "style"), ("t", "theme"), ("p", "this panel"), ("n", "names"), ("e", "edit the style")];
-        if host == Host::Terminal {
-            table.push(("q", "quit"));
-        }
-        for (k, d) in table {
-            lines.push(Line::Key(k.into(), d.into()));
+            let name = if bitmap { "pixel" } else { "font" };
+            lines.push(Line::Choice(name.into(), sizes.iter().map(|&s| Button::new(size_label(s), format!("size:{s}")).on(s == size)).collect()));
         }
         lines
     });
 
     Model {
-        brand: "draw.land".into(),
-        // The site's bar, as the editor and the docs have it: the editor, the
+        // On the site the bar is draw.land alone, back to it; elsewhere the
+        // site's bar, as the editor and the docs have it: the editor, the
         // docs, and this page lit.
-        links: vec![
-            Button::new("draw", format!("link:{EDITOR}")),
-            Button::new("docs", format!("link:{DOCS}")),
-            Button::new(if bitmap { "pixel" } else { "terminal" }, "none").on(true),
-        ],
-        menus,
-        right: if plain {
-            // The column's own, here: the names on or off, the editor.
-            vec![
-                Button::new("names", format!("names:{}", if ui.names { "off" } else { "on" })).on(ui.names),
-                Button::new("edit", "edit"),
-                Button::new("GitHub ↗", format!("link:{REPO}")),
-            ]
+        brand: if site { String::new() } else { "draw.land".into() },
+        links: if site {
+            vec![Button::new("draw.land", format!("link:{SITE}"))]
         } else {
-            vec![Button::new("GitHub ↗", format!("link:{REPO}"))]
+            vec![
+                Button::new("draw", format!("link:{EDITOR}")),
+                Button::new("docs", format!("link:{DOCS}")),
+                Button::new(if bitmap { "pixel" } else { "terminal" }, "none").on(true),
+            ]
         },
+        menus,
+        right: vec![Button::new("GitHub ↗", format!("link:{REPO}"))],
         open: ui.open.clone(),
         column,
-        panel: !plain,
-        scroll: ui.scroll,
         // The column has its tab on the screen's edge.
-        tools: vec![Button::new("+", "zoom:1"), Button::new("−", "zoom:-1")],
+        panel: true,
+        scroll: ui.scroll,
         status,
         keys,
         // A bitmap page's bar is two rows, its words in the middle; a
@@ -492,33 +545,57 @@ mod tests {
         assert_eq!(ui.size_in(false), 20);
     }
 
+    fn row(c: &Chrome, y: usize) -> String {
+        (0..c.width).map(|x| c.cell(x, y).map(|(ch, _)| ch).unwrap_or('.')).collect()
+    }
+
     #[test]
-    fn the_site_shows_a_bitmap_at_one_size_with_all_on_its_bar() {
-        // A laptop's window, ×4 the coarsest it allows; its bar laid at 96
-        // cells, the narrowest a desktop's screen is.
+    fn the_site_has_draw_land_alone_on_its_bar_and_a_bitmap_at_one_size() {
+        // A laptop's window, ×4 the coarsest it allows.
         let mut ui = Ui::new("Bit Part", ScreenKind::Bitmap);
         ui.sizes = sizes_for(ScreenKind::Bitmap, 1235.0, 740.0, 2.0);
         ui.size = ui.coarsest();
         ui.column = true;
-        let styles: Vec<Style> = ["Bit Part", "Lights Out", "Plain Sailing", "Sixteen Candles"]
-            .iter()
-            .map(|n| Style { name: n.to_string(), file: String::new(), kind: ScreenKind::Bitmap })
-            .collect();
+        let styles: Vec<Style> = ["Bit Part", "Lights Out"].iter().map(|n| Style { name: n.to_string(), file: String::new(), kind: ScreenKind::Bitmap }).collect();
         let now = Now { lat: 45.4375, lng: 12.3358, scale: 3000.0, kind: ScreenKind::Bitmap, size: (617, 370), ms: Some(4), loading: false, error: None };
         let m = model(&ui, &styles, &now, Host::Site);
         assert_eq!(ui.size_in(true), 4);
-        assert!(m.column.is_none() && !m.panel, "no column, even asked for");
         assert!(m.menus.iter().all(|m| m.id != "size"), "no size to choose");
-        let font = bitmap_font(370);
-        let laid = Chrome::lay(&m, 96, 370 / font.height);
+        let laid = Chrome::lay(&m, 102, 30);
         let bar: Vec<&str> = laid.zones.iter().filter(|z| z.y == 0).map(|z| z.action.as_str()).collect();
-        for a in ["open:style", "open:theme", "names:off", "edit"] {
-            assert!(bar.contains(&a), "{a} on the bar: {bar:?}");
+        assert_eq!(bar.first(), Some(&"link:https://draw.land/"), "draw.land first, back to the site: {bar:?}");
+        assert!(!row(&laid, 0).contains("docs"), "{}", row(&laid, 0));
+        // The column: the search, then the map in a few rows, no reload.
+        let column: Vec<&str> = laid.zones.iter().filter(|z| z.y > 1).map(|z| z.action.as_str()).collect();
+        for a in ["search", "edit", "names:off"] {
+            assert!(column.contains(&a), "{a}: {column:?}");
         }
-        assert_eq!(laid.free, laid.width, "the map is the whole screen");
-        // `drawland serve` keeps its sizes and its column.
+        assert!(!column.contains(&"reload") && !column.iter().any(|a| a.starts_with("zoom")), "{column:?}");
+        // `drawland serve` keeps its bar, its sizes and its reload.
         let served = model(&ui, &styles, &now, Host::Page);
-        assert!(served.column.is_some() && served.menus.iter().any(|m| m.id == "size"));
+        assert!(served.menus.iter().any(|m| m.id == "size") && served.links.len() == 3);
+    }
+
+    #[test]
+    fn a_search_types_in_its_field_and_a_place_found_fits_the_map() {
+        let mut ui = Ui::new("terminal", ScreenKind::Text);
+        assert_eq!(ui.key('/').as_deref(), Some("search"));
+        assert!(ui.act("search"));
+        assert!(ui.typing && ui.column, "typing, the column open");
+        ui.query = "Venezia".into();
+        let venice = Match { name: "Venezia, Veneto".into(), lat: 45.437, lng: 12.335, bbox: [45.40, 45.47, 12.30, 12.37] };
+        ui.found = vec![venice.clone()];
+        let now = Now { lat: 0.0, lng: 0.0, scale: 3000.0, kind: ScreenKind::Text, size: (100, 60), ms: None, loading: false, error: None };
+        let c = Chrome::lay(&model(&ui, &[], &now, Host::Terminal), 100, 30);
+        let y = (0..30).find(|&y| row(&c, y).contains("Venezia_")).expect("the field, a caret after the words");
+        assert_eq!(c.hit(80, y + 1), Some(venice.action().as_str()), "{}", row(&c, y + 1));
+        assert_eq!(Match::from_action(venice.action().strip_prefix("go:").unwrap()).map(|m| m.bbox), Some(venice.bbox));
+        // Venice's box, some 5.5 km across and 7.8 down, on 100 × 60 units:
+        // 7.8 km / 60 with room round it, 160 m a unit.
+        let s = fit(venice.bbox, venice.lat, (100.0, 60.0));
+        assert!((150_000.0..175_000.0).contains(&s), "{s}");
+        // A building found is shown with its street.
+        assert_eq!(fit([45.0, 45.0001, 12.0, 12.0001], 45.0, (100.0, 60.0)), 1000.0);
     }
 
     #[test]

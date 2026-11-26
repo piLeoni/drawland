@@ -5,7 +5,7 @@
 //!
 //! Its parts are a web page's: a bar on top (the site's name, links, menus
 //! that drop down, links on the right), a column on the right that opens
-//! and closes, a few tools floating top right while it is closed, and a
+//! and closes (its tab on the screen's edge while it is closed), and a
 //! status line at the bottom.
 //!
 //! The look, both ways: a key's letter in the accent (underlined on 1 bit),
@@ -27,7 +27,7 @@ pub enum Role {
     Button,
     /// The page shown, the option chosen: drawn inverse.
     On,
-    /// A menu dropped down, the column, the floating tools.
+    /// A menu dropped down, the column.
     Panel,
     /// Quieter words: headings, hints.
     Dim,
@@ -97,6 +97,14 @@ pub enum Line {
     Row(Vec<Button>),
     /// A key and what it does, in two columns.
     Key(String, String),
+    /// A name, quieter, and a row of choices beside it (`names on│off`).
+    Choice(String, Vec<Button>),
+    /// A field to type in, across the card: what is typed, a caret after
+    /// it while it is typed in, or `hint` while it is empty and idle. A
+    /// press on it is `action`.
+    Field { text: String, hint: String, action: String, typing: bool },
+    /// A line pressed as a whole: a place found.
+    Pick(Button),
     Blank,
 }
 
@@ -118,8 +126,6 @@ pub struct Model {
     pub panel: bool,
     /// The rows the column is scrolled by (held to what it has).
     pub scroll: usize,
-    /// Floating top right while the column is closed.
-    pub tools: Vec<Button>,
     /// The status line: what is shown, in segments.
     pub status: Vec<String>,
     /// Keys and what they do, at the status line's right.
@@ -158,7 +164,7 @@ pub struct Chrome {
     pub top: usize,
     /// Rows the status line takes at the foot, as many as the bar.
     pub bottom: usize,
-    /// The boxes drawn (menus, the tools, the column's tab), in cells: on a
+    /// The boxes drawn (menus, the column's tab), in cells: on a
     /// bitmap their frame is a pixel at their outer edge, the map right up
     /// to it, not a line down the middle of the edge's cells.
     pub boxes: Vec<(usize, usize, usize, usize)>,
@@ -209,7 +215,7 @@ impl Chrome {
         }
         match &model.column {
             Some(lines) if height >= top + c.bottom + 2 => c.column(lines, model.scroll),
-            _ if height >= top + c.bottom + 3 => c.tools(&model.tools, model.panel),
+            _ if model.panel => c.tab(width, "<"),
             _ => {}
         }
         if let Some(open) = &model.open {
@@ -506,6 +512,24 @@ impl Chrome {
         self.zone(x, y - 1, 3, 3, "column");
     }
 
+    /// `buttons` as one segmented control from `left`, wrapped there where
+    /// it is too wide.
+    fn segments(&mut self, buttons: &[Button], left: usize, end: usize, y: &mut usize, card_x: usize, card_w: usize) {
+        let mut x = left;
+        for b in buttons {
+            let n = b.label.chars().count() + 2;
+            if x > left && x + 1 + n > end {
+                *y += 1;
+                self.fill(card_x, *y, card_w, 1, Role::Panel);
+                x = left;
+            }
+            if x > left {
+                x += self.write(x, *y, "│", Role::Seam, end);
+            }
+            x += self.button(x, *y, b, Role::Button, end);
+        }
+    }
+
     /// The column's sections as cards, laid out on a sheet as tall as they
     /// need, `x0` the column's left.
     fn sheet(lines: &[Line], width: usize, x0: usize) -> Chrome {
@@ -514,6 +538,7 @@ impl Chrome {
         let (card_x, card_w) = (x0 + 2, width.saturating_sub(x0 + 4));
         let (left, end) = (card_x + 2, card_x + card_w - 2);
         let key = lines.iter().filter_map(|l| if let Line::Key(k, _) = l { Some(k.chars().count()) } else { None }).max().unwrap_or(0);
+        let name = lines.iter().filter_map(|l| if let Line::Choice(n, _) = l { Some(n.chars().count()) } else { None }).max().unwrap_or(0);
         let mut y = 0;
         let mut card: Option<usize> = None;
         let close = |s: &mut Chrome, card: &mut Option<usize>, y: &mut usize| {
@@ -556,22 +581,28 @@ impl Chrome {
                     s.write(left + key + 2, y, d, Role::Dim, end);
                 }
                 Line::Row(buttons) => {
-                    // One segmented control, wrapped where it is too wide.
                     row(&mut s, y);
-                    let mut x = left;
-                    for b in buttons {
-                        let n = b.label.chars().count() + 2;
-                        if x > left && x + 1 + n > end {
-                            row(&mut s, y + 1);
-                            y += 2;
-                            row(&mut s, y);
-                            x = left;
-                        }
-                        if x > left {
-                            x += s.write(x, y, "│", Role::Seam, end);
-                        }
-                        x += s.button(x, y, b, Role::Button, end);
-                    }
+                    s.segments(buttons, left, end, &mut y, card_x, card_w);
+                }
+                Line::Choice(n, buttons) => {
+                    row(&mut s, y);
+                    s.write(left, y, n, Role::Dim, end);
+                    s.segments(buttons, left + name + 2, end, &mut y, card_x, card_w);
+                }
+                Line::Field { text, hint, action, typing } => {
+                    row(&mut s, y);
+                    s.fill(left, y, end - left, 1, Role::Button);
+                    // The end of what is typed, when it is longer than the field.
+                    let shown = if text.is_empty() && !typing { hint.clone() } else { format!("{text}{}", if *typing { "_" } else { "" }) };
+                    let room = (end - left).saturating_sub(2);
+                    let skip = shown.chars().count().saturating_sub(room);
+                    s.write(left + 1, y, &shown.chars().skip(skip).collect::<String>(), Role::Button, end - 1);
+                    s.zone(left, y, end - left, 1, action);
+                }
+                Line::Pick(b) => {
+                    row(&mut s, y);
+                    s.write(left, y, &b.label, if b.on { Role::On } else { Role::Panel }, end);
+                    s.zone(left, y, end - left, 1, &b.action);
                 }
                 Line::Blank => row(&mut s, y),
             }
@@ -580,33 +611,6 @@ impl Chrome {
         close(&mut s, &mut card, &mut y);
         s.height = y;
         s
-    }
-
-    /// The tools, in a box top right, while the column is closed, and the
-    /// column's tab on the screen's edge to slide it in.
-    fn tools(&mut self, tools: &[Button], panel: bool) {
-        if panel {
-            self.tab(self.width, "<");
-        }
-        if tools.is_empty() {
-            return;
-        }
-        let inner: usize = tools.iter().map(|b| b.label.chars().count() + 2).sum::<usize>() + tools.len() - 1;
-        let w = inner + 2;
-        if w + 2 > self.width {
-            return;
-        }
-        let (x0, y0) = (self.width - w - 1, self.top);
-        self.border(x0, y0, w, 3);
-        self.zone(x0, y0, w, 3, "none");
-        let mut x = x0 + 1;
-        for (i, b) in tools.iter().enumerate() {
-            if i > 0 {
-                self.put(x, y0 + 1, '│', Role::Rule);
-                x += 1;
-            }
-            x += self.button(x, y0 + 1, b, Role::Panel, x0 + w - 1);
-        }
     }
 
     /// The chrome as rows of runs of one role, for a page to draw:
@@ -691,7 +695,7 @@ impl Palette {
         self.mix(0.08)
     }
 
-    /// Cards, menus and the tools' box.
+    /// Cards and menus.
     fn panel(&self) -> Rgb {
         self.mix(0.09)
     }
@@ -943,7 +947,6 @@ mod tests {
             column: None,
             panel: true,
             scroll: 0,
-            tools: vec![Button::new("+", "zoom:1"), Button::new("−", "zoom:-1"), Button::new("≡", "column")],
             status: vec!["45.43750, 12.33580".into(), "8 m a character".into()],
             keys: vec![("s".into(), "style".into()), ("p".into(), "panel".into())],
             bar_rows: 1,
@@ -974,9 +977,9 @@ mod tests {
         assert_eq!(c.hit(col(&c, 0, "docs"), 0), Some("link:/docs"));
         let status = row(&c, 23);
         assert!(status.contains("45.43750, 12.33580 │ 8 m a character") && status.contains("s style  p panel"), "{status}");
-        // The map shows everywhere else but the tools.
+        // The map shows everywhere else but the column's tab.
         assert_eq!(c.cell(10, 10), None);
-        assert_eq!(c.hit(96 - 4, 2), Some("column"), "{}", row(&c, 2));
+        assert_eq!(row(&c, 2).trim_matches('.'), "", "nothing floats under the bar: {}", row(&c, 2));
     }
 
     #[test]
@@ -992,7 +995,7 @@ mod tests {
     }
 
     #[test]
-    fn the_column_takes_the_right_and_the_tools_go() {
+    fn the_column_takes_the_right() {
         let mut m = model();
         m.column = Some(vec![Line::Head("screen".into()), Line::Row(vec![Button::new("10", "size:10"), Button::new("12", "size:12").on(true)])]);
         let c = Chrome::lay(&m, 90, 30);
@@ -1009,7 +1012,6 @@ mod tests {
         assert!(row(&c, 4).contains("SCREEN ──"), "{}", row(&c, 4));
         assert!(row(&c, 5).contains(" 10 │ 12 "), "one segmented control: {}", row(&c, 5));
         assert_eq!(c.cell(col(&c, 5, "│ 12"), 5), Some(('│', Role::Seam)));
-        assert!(c.zones.iter().all(|z| z.action != "zoom:1"), "no floating tools");
         assert_eq!(c.hit(x0 + 5, 5), Some("size:10"));
     }
 
@@ -1091,17 +1093,17 @@ mod tests {
         assert_eq!(p.at(150, foot), Some(true), "the rule over the status line");
         let words: Vec<usize> = (foot + 1..foot + 24).filter(|&y| (6..120).any(|x| p.at(x, y) == Some(true))).collect();
         assert!(words.first().is_some_and(|&y| y >= foot + 6), "the words clear of the rule: {words:?}");
-                // A press on either row of the bar is the bar's; the tools are below it.
+        // A press on either row of the bar is the bar's.
         assert_eq!(c.hit(col(&c, 0, "docs"), 1), Some("link:/docs"));
-        assert!(row(&c, 2).contains('┌'), "the tools' box under the bar: {}", row(&c, 2));
     }
 
     #[test]
     fn on_pixels_a_box_is_framed_at_its_outer_edge_with_no_paper_outside() {
-        // The tools' box, top right: its frame is the outermost pixel of its
-        // cells, and the pixel just outside is the map's (None), not paper.
+        // The column's tab, on the right edge: its frame is the outermost
+        // pixel of its cells, and the pixel just outside is the map's
+        // (None), not paper.
         let c = Chrome::lay(&model(), 80, 24);
-        let &(bx, by, bw, bh) = c.boxes.first().expect("the tools' box");
+        let &(bx, by, bw, bh) = c.boxes.first().expect("the tab's box");
         let font = crate::font::font("spleen-6x12").unwrap();
         let p = Pixels::new(&c, font);
         let (x0, y0, x1) = (bx * 6, by * 12, (bx + bw) * 6);
@@ -1111,9 +1113,6 @@ mod tests {
         assert_eq!(p.at(x0 + 2, mid), Some(false), "paper inside, where the old line was");
         assert_eq!(p.at((x0 + x1) / 2, y0), Some(true), "the top edge");
         assert_eq!(p.at((x0 + x1) / 2, y0 + 5), Some(false), "no line down the middle of the top row");
-        // The rule between + and −, inside the box, stays.
-        let sep = (bx..bx + bw).find(|&x| c.cell(x, by + 1) == Some(('│', Role::Rule))).expect("a separator");
-        assert!((0..12).any(|y| (0..6).any(|x| p.at(sep * 6 + x, (by + 1) * 12 + y) == Some(true))), "the separator drawn");
     }
 
     #[test]

@@ -300,6 +300,17 @@ impl Drawer {
         self.http.geocode(address).map(|(lng, lat)| (lat, lng))
     }
 
+    /// The settings it was made with.
+    pub fn settings(&self) -> Settings {
+        self.http.settings()
+    }
+
+    /// Up to `limit` places matching `query`, looked up with Nominatim
+    /// (cached), for a screen's search.
+    pub fn search(&self, query: &str, limit: usize) -> Result<Vec<drawland_grid::chrome::Match>, String> {
+        Ok(self.http.search(query, limit)?.into_iter().map(|(name, lat, lng, bbox)| drawland_grid::chrome::Match { name, lat, lng, bbox }).collect())
+    }
+
     /// The graph `profile` builds at `place`. An address is looked up first,
     /// and so is one the profile's own output names when the script asks
     /// `world` about it.

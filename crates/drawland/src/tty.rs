@@ -262,7 +262,36 @@ pub fn run(drawer: &Drawer, path: &Path, place: &Place) -> Result<(), String> {
         for event in term.events_within(if asked.is_some() { 100 } else { -1 }) {
             use terminal::Event::*;
             let mut action: Option<String> = None;
+            // A search being typed takes the keys: Enter looks it up and
+            // goes to the first place found, Esc stops typing.
+            if ui.typing {
+                match event {
+                    Key(c) => {
+                        ui.query.push(c);
+                        continue;
+                    }
+                    Backspace => {
+                        ui.query.pop();
+                        continue;
+                    }
+                    Escape => {
+                        ui.typing = false;
+                        continue;
+                    }
+                    Enter => {
+                        ui.typing = false;
+                        (ui.found, ui.note) = match drawer.search(ui.query.trim(), chrome::SEARCH_LIMIT) {
+                            Ok(found) if found.is_empty() => (found, Some("nothing found".into())),
+                            Ok(found) => (found, None),
+                            Err(e) => (Vec::new(), Some(e)),
+                        };
+                        action = ui.found.first().map(|m| m.action());
+                    }
+                    _ => {}
+                }
+            }
             match event {
+                _ if action.is_some() => {}
                 Quit => return Ok(()),
                 Key('q') if ui.open.is_none() => return Ok(()),
                 Escape if ui.open.is_some() => {
@@ -273,7 +302,12 @@ pub fn run(drawer: &Drawer, path: &Path, place: &Place) -> Result<(), String> {
                 Key('+' | '=') => zoom += 1.0,
                 Key('-' | '_') => zoom -= 1.0,
                 Key('e') => action = Some("edit".into()),
+                Key('h') => across -= cols as f64 / 4.0,
+                Key('l') => across += cols as f64 / 4.0,
+                Key('k') => down -= rows as f64 / 4.0,
+                Key('j') => down += rows as f64 / 4.0,
                 Key(c) => action = ui.key(c),
+                Enter | Backspace => {}
                 Arrow(dx, dy) => {
                     across += dx as f64 * cols as f64 / 4.0;
                     down += dy as f64 * rows as f64 / 4.0;
@@ -313,6 +347,14 @@ pub fn run(drawer: &Drawer, path: &Path, place: &Place) -> Result<(), String> {
             let (verb, arg) = action.split_once(':').unwrap_or((&action, ""));
             match verb {
                 "zoom" => zoom += arg.parse::<f64>().unwrap_or(0.0),
+                // A place found: the map on it, fitted to its box.
+                "go" => {
+                    if let Some(m) = chrome::Match::from_action(arg) {
+                        (lng, lat) = (m.lng, m.lat.clamp(-85.0, 85.0));
+                        let units = (drawn.grammar.output.width.0, drawn.grammar.output.height.0);
+                        drawn.grammar.output.scale.0 = drawland_grid::globe::clamp(chrome::fit(m.bbox, m.lat, units), units);
+                    }
+                }
                 "reload" => {
                     reload(drawer, &mut drawn, &found, &current, path, (lng, lat), &mut error);
                     again = true;
@@ -396,9 +438,13 @@ mod terminal {
     /// What came in from the keys and the mouse.
     #[derive(Debug, PartialEq)]
     pub enum Event {
+        /// A character typed (`hjkl` too: they move the map unless a search
+        /// is being typed).
         Key(char),
         /// An arrow: across and down, −1 to 1.
         Arrow(i32, i32),
+        Enter,
+        Backspace,
         Escape,
         Quit,
         /// The left button pressed, dragged, let go, at a cell (0-based).
@@ -542,11 +588,18 @@ mod terminal {
             match b {
                 0x1b => events.push(Event::Escape),
                 3 => events.push(Event::Quit),
-                b'k' => events.push(Event::Arrow(0, -1)),
-                b'j' => events.push(Event::Arrow(0, 1)),
-                b'l' => events.push(Event::Arrow(1, 0)),
-                b'h' => events.push(Event::Arrow(-1, 0)),
-                b if b.is_ascii_graphic() => events.push(Event::Key(b as char)),
+                b'\r' | b'\n' => events.push(Event::Enter),
+                0x7f | 0x08 => events.push(Event::Backspace),
+                b if b.is_ascii_graphic() || b == b' ' => events.push(Event::Key(b as char)),
+                // A character past ASCII, typed in a search (`ü`, `ș`).
+                b if b >= 0xc0 => {
+                    let n = if b >= 0xf0 { 4 } else if b >= 0xe0 { 3 } else { 2 };
+                    if let Some(c) = bytes.get(i..i + n).and_then(|c| std::str::from_utf8(c).ok()).and_then(|c| c.chars().next()) {
+                        events.push(Event::Key(c));
+                        i += n;
+                        continue;
+                    }
+                }
                 _ => {}
             }
             i += 1;
@@ -598,6 +651,10 @@ mod terminal {
                 e,
                 vec![Event::Arrow(0, -1), Event::Key('+'), Event::Key('q'), Event::Press(4, 2), Event::Drag(6, 2), Event::Release, Event::Wheel(-1, 0)]
             );
+            // What a search is typed with.
+            let mut e = Vec::new();
+            parse("hü x\r\x7f".as_bytes(), &mut e);
+            assert_eq!(e, vec![Event::Key('h'), Event::Key('ü'), Event::Key(' '), Event::Key('x'), Event::Enter, Event::Backspace]);
         }
     }
 }
@@ -608,6 +665,8 @@ mod terminal {
     pub enum Event {
         Key(char),
         Arrow(i32, i32),
+        Enter,
+        Backspace,
         Escape,
         Quit,
         Press(i64, i64),

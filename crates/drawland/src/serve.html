@@ -71,6 +71,9 @@ const ui = {
   names: saved("names", "on"),
   // Rows the column is scrolled by; the server holds it to what it has.
   scroll: 0,
+  // The search: what is typed, whether keys type in it, the places found
+  // (as `/search` answers them) and a word on it.
+  query: "", typing: false, found: [], note: "",
 }
 // Settings from the address (`?column=1&theme=ink&style=…`) win over the
 // browser's: a link shows what its sender saw.
@@ -370,6 +373,7 @@ async function pumpChrome() {
   const g = grid()
   const q = new URLSearchParams({
     style: ui.style, open: ui.open || "", column: ui.column ? 1 : 0, theme: ui.theme, size: ui.size, names: ui.names, scroll: ui.scroll,
+    query: ui.query, typing: ui.typing ? 1 : 0, found: JSON.stringify(ui.found), note: ui.note,
     lat: state.lat, lng: state.lng, scale: state.scale, w: g.w, h: g.h,
     // The window: the server offers the sizes that leave the interface room.
     vw: g.W, vh: g.H, dpr: devicePixelRatio,
@@ -481,6 +485,8 @@ function act(action) {
     case "names": ui.names = arg; save("names", arg); dirty = true; changed(); break
     case "scroll": ui.scroll = Math.max(0, ui.scroll + +arg); break
     case "zoom": glide(+arg); break
+    case "search": ui.typing = true; ui.column = true; save("column", true); break
+    case "go": go(arg.split(",").map(Number)); break
     case "link": window.open(arg, "_blank", "noopener"); break
     case "edit": edit(); break
     case "reload": fetch(`/reload?style=${encodeURIComponent(ui.style)}`).then(() => { dirty = true; pump() }); break
@@ -488,6 +494,36 @@ function act(action) {
   chromeDirty = true
   changed()
   pumpChrome()
+}
+
+// The search looked up (`/search`), the map then on the first place found.
+async function search() {
+  ui.typing = false
+  const q = ui.query.trim()
+  if (!q) return
+  ui.note = "looking…"; ui.found = []
+  chromeDirty = true; pumpChrome()
+  try {
+    const r = await fetch(`/search?q=${encodeURIComponent(q)}`)
+    if (!r.ok) throw new Error(await r.text())
+    ui.found = await r.json()
+    ui.note = ui.found.length ? "" : "nothing found"
+  } catch (e) {
+    ui.note = "the search did not answer"
+  }
+  if (ui.found.length) go(ui.found[0].slice(1))
+  chromeDirty = true; pumpChrome()
+}
+
+// A place found: the map on it, fitted to its box with room round it (as
+// `chrome::fit`), no nearer than a metre a unit, at a whole zoom level.
+function go([lat, lng, s, n, w, e]) {
+  const g = mapGrid()
+  const across = Math.abs(e - w) * 111320 * Math.cos(lat * Math.PI / 180), down = Math.abs(n - s) * 110574
+  const fit = Math.max(1000, 1.25 * 1000 * Math.max(across / g.w, down / (bitmap ? g.h : 2 * g.h)))
+  state.lat = Math.max(-85, Math.min(85, lat)); state.lng = lng
+  state.scale = clampScale(2 ** (-Math.round(-Math.log2(fit) * LEVELS) / LEVELS), g)
+  changed()
 }
 
 function edit() {
@@ -507,7 +543,7 @@ main.addEventListener("pointerdown", e => {
   const r = main.getBoundingClientRect(), hit = at(e.clientX - r.left, e.clientY - r.top)
   if (hit.action) return act(hit.action)
   if (hit.covered) return
-  if (ui.open) { ui.open = null; chromeDirty = true; pumpChrome() }
+  if (ui.open || ui.typing) { ui.open = null; ui.typing = false; chromeDirty = true; pumpChrome() }
   drag = { x: e.clientX, y: e.clientY }
   main.setPointerCapture(e.pointerId)
   main.classList.add("dragging")
@@ -560,6 +596,18 @@ const KEYS = { s: "open:style", t: "open:theme", f: "open:size", p: "column", "\
 const held = new Set()
 addEventListener("keydown", e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return
+  // A search being typed takes the keys.
+  if (ui.typing) {
+    if (e.key === "Enter") search()
+    else if (e.key === "Escape") ui.typing = false
+    else if (e.key === "Backspace") ui.query = ui.query.slice(0, -1)
+    else if (e.key.length === 1) ui.query += e.key
+    else return
+    e.preventDefault()
+    chromeDirty = true; pumpChrome()
+    return
+  }
+  if (e.key === "/") { e.preventDefault(); act("search"); return }
   if (MOVES[e.key]) { e.preventDefault(); if (!held.size) requestAnimationFrame(glideKeys); held.add(e.key); return }
   if (e.key === "+" || e.key === "=") glide(1)
   else if (e.key === "-" || e.key === "_") glide(-1)
