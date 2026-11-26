@@ -167,10 +167,10 @@ const FAR_KM = 4000
 const isGlobe = (s, g) => s.scale / 1e6 * Math.min(g.w, bitmap ? g.h : 2 * g.h) > FAR_KM
 
 // From ten centimetres a unit to the whole globe on the screen with room
-// round it (a 0.85 share of its shorter side), as `globe::clamp` holds it.
+// round it (a 0.7 share of its shorter side), as `globe::clamp` holds it.
 function clampScale(scale, g) {
   const units = Math.max(1, Math.min(g.w, bitmap ? g.h : 2 * g.h))
-  return Math.max(100, Math.min(Math.max(100, 2 * R * 1000 / (0.85 * units)), scale))
+  return Math.max(100, Math.min(Math.max(100, 2 * R * 1000 / (0.7 * units)), scale))
 }
 
 // Zoom by `factor` (2 is twice as near), the point under (cx, cy) CSS px held still.

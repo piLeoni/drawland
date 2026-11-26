@@ -45,6 +45,12 @@ impl Ui {
         self.sizes.iter().copied().filter(|&s| s <= want).max().or_else(|| self.sizes.iter().copied().min()).unwrap_or(want)
     }
 
+    /// The coarsest size the window allows ([`Ui::sizes`]): the largest
+    /// pixel or font, the fewest units to paint.
+    pub fn coarsest(&self) -> Option<u32> {
+        self.sizes.iter().copied().max()
+    }
+
     pub fn new(style: &str, kind: ScreenKind) -> Ui {
         Ui {
             open: None,
@@ -125,6 +131,18 @@ pub enum Host {
     Terminal,
     /// `drawland serve`: a page; its sizes and its window or screen fit.
     Page,
+    /// draw.land's `/pixel` and `/terminal`: a page as `drawland serve`'s,
+    /// but a bitmap is at the coarsest pixel its window allows
+    /// ([`Ui::coarsest`]), with no size to choose and no column: what the
+    /// column would hold is on the bar (names, edit) and the status line.
+    Site,
+}
+
+impl Host {
+    /// A page, in a browser: its sizes fit its window.
+    pub fn page(self) -> bool {
+        self != Host::Terminal
+    }
 }
 
 /// What the status line and the column say of the map now.
@@ -162,6 +180,8 @@ pub const PIXEL_SIZES: &[u32] = &[1, 2, 3, 4, 6, 8];
 /// The interface for `ui`, the styles there are, and the map `now`.
 pub fn model(ui: &Ui, styles: &[Style], now: &Now, host: Host) -> Model {
     let bitmap = now.kind == ScreenKind::Bitmap;
+    // A bitmap on the site: one size, no column, all on the bar.
+    let plain = host == Host::Site && bitmap;
     let mut menus = vec![Menu {
         id: "style".into(),
         title: "style".into(),
@@ -177,7 +197,7 @@ pub fn model(ui: &Ui, styles: &[Style], now: &Now, host: Host) -> Model {
     let sizes: Vec<u32> = all.iter().copied().filter(|s| ui.sizes.is_empty() || ui.sizes.contains(s)).collect();
     let sizes: &[u32] = if sizes.is_empty() { &all[..1] } else { &sizes };
     let size_label = |s: u32| if bitmap { format!("×{s}") } else { format!("{s}px") };
-    if host == Host::Page {
+    if host.page() && !plain {
         let size = ui.size_in(bitmap);
         menus.push(Menu {
             id: "size".into(),
@@ -218,12 +238,13 @@ pub fn model(ui: &Ui, styles: &[Style], now: &Now, host: Host) -> Model {
             s
         }
     };
-    let mut keys: Vec<(String, String)> = [("s", "style"), ("t", "theme"), ("p", "panel"), ("e", "edit")].iter().map(|(k, d)| (k.to_string(), d.to_string())).collect();
+    let panel = if plain { ("n", "names") } else { ("p", "panel") };
+    let mut keys: Vec<(String, String)> = [("s", "style"), ("t", "theme"), panel, ("e", "edit")].iter().map(|(k, d)| (k.to_string(), d.to_string())).collect();
     if host == Host::Terminal {
         keys.push(("q".into(), "quit".into()));
     }
 
-    let column = ui.column.then(|| {
+    let column = (ui.column && !plain).then(|| {
         let mut lines = vec![
             Line::Head("place".into()),
             Line::Text(place.clone()),
@@ -247,7 +268,7 @@ pub fn model(ui: &Ui, styles: &[Style], now: &Now, host: Host) -> Model {
             Button::new("off", "names:off").on(!ui.names),
         ]));
         lines.push(Line::Blank);
-        if host == Host::Page {
+        if host.page() {
             let size = ui.size_in(bitmap);
             lines.push(Line::Head(if bitmap { "pixel" } else { "font" }.into()));
             lines.push(Line::Blank);
@@ -275,9 +296,19 @@ pub fn model(ui: &Ui, styles: &[Style], now: &Now, host: Host) -> Model {
             Button::new(if bitmap { "pixel" } else { "terminal" }, "none").on(true),
         ],
         menus,
-        right: vec![Button::new("GitHub ↗", format!("link:{REPO}"))],
+        right: if plain {
+            // The column's own, here: the names on or off, the editor.
+            vec![
+                Button::new("names", format!("names:{}", if ui.names { "off" } else { "on" })).on(ui.names),
+                Button::new("edit", "edit"),
+                Button::new("GitHub ↗", format!("link:{REPO}")),
+            ]
+        } else {
+            vec![Button::new("GitHub ↗", format!("link:{REPO}"))]
+        },
         open: ui.open.clone(),
         column,
+        panel: !plain,
         scroll: ui.scroll,
         // The column has its tab on the screen's edge.
         tools: vec![Button::new("+", "zoom:1"), Button::new("−", "zoom:-1")],
@@ -285,7 +316,7 @@ pub fn model(ui: &Ui, styles: &[Style], now: &Now, host: Host) -> Model {
         keys,
         // A bitmap page's bar is two rows, its words in the middle; a
         // terminal's row cannot be split.
-        bar_rows: if bitmap && host == Host::Page { 2 } else { 1 },
+        bar_rows: if bitmap && host.page() { 2 } else { 1 },
     }
 }
 
@@ -459,6 +490,35 @@ mod tests {
         ui.size = Some(24);
         ui.sizes = text;
         assert_eq!(ui.size_in(false), 20);
+    }
+
+    #[test]
+    fn the_site_shows_a_bitmap_at_one_size_with_all_on_its_bar() {
+        // A laptop's window, ×4 the coarsest it allows; its bar laid at 96
+        // cells, the narrowest a desktop's screen is.
+        let mut ui = Ui::new("Bit Part", ScreenKind::Bitmap);
+        ui.sizes = sizes_for(ScreenKind::Bitmap, 1235.0, 740.0, 2.0);
+        ui.size = ui.coarsest();
+        ui.column = true;
+        let styles: Vec<Style> = ["Bit Part", "Lights Out", "Plain Sailing", "Sixteen Candles"]
+            .iter()
+            .map(|n| Style { name: n.to_string(), file: String::new(), kind: ScreenKind::Bitmap })
+            .collect();
+        let now = Now { lat: 45.4375, lng: 12.3358, scale: 3000.0, kind: ScreenKind::Bitmap, size: (617, 370), ms: Some(4), loading: false, error: None };
+        let m = model(&ui, &styles, &now, Host::Site);
+        assert_eq!(ui.size_in(true), 4);
+        assert!(m.column.is_none() && !m.panel, "no column, even asked for");
+        assert!(m.menus.iter().all(|m| m.id != "size"), "no size to choose");
+        let font = bitmap_font(370);
+        let laid = Chrome::lay(&m, 96, 370 / font.height);
+        let bar: Vec<&str> = laid.zones.iter().filter(|z| z.y == 0).map(|z| z.action.as_str()).collect();
+        for a in ["open:style", "open:theme", "names:off", "edit"] {
+            assert!(bar.contains(&a), "{a} on the bar: {bar:?}");
+        }
+        assert_eq!(laid.free, laid.width, "the map is the whole screen");
+        // `drawland serve` keeps its sizes and its column.
+        let served = model(&ui, &styles, &now, Host::Page);
+        assert!(served.column.is_some() && served.menus.iter().any(|m| m.id == "size"));
     }
 
     #[test]

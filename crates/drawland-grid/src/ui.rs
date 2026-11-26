@@ -114,6 +114,8 @@ pub struct Model {
     pub open: Option<String>,
     /// The column's lines, when it is open.
     pub column: Option<Vec<Line>>,
+    /// Whether there is a column to open: its tab on the screen's edge.
+    pub panel: bool,
     /// The rows the column is scrolled by (held to what it has).
     pub scroll: usize,
     /// Floating top right while the column is closed.
@@ -207,7 +209,7 @@ impl Chrome {
         }
         match &model.column {
             Some(lines) if height >= top + c.bottom + 2 => c.column(lines, model.scroll),
-            _ if height >= top + c.bottom + 3 => c.tools(&model.tools),
+            _ if height >= top + c.bottom + 3 => c.tools(&model.tools, model.panel),
             _ => {}
         }
         if let Some(open) = &model.open {
@@ -582,8 +584,10 @@ impl Chrome {
 
     /// The tools, in a box top right, while the column is closed, and the
     /// column's tab on the screen's edge to slide it in.
-    fn tools(&mut self, tools: &[Button]) {
-        self.tab(self.width, "<");
+    fn tools(&mut self, tools: &[Button], panel: bool) {
+        if panel {
+            self.tab(self.width, "<");
+        }
         if tools.is_empty() {
             return;
         }
@@ -937,6 +941,7 @@ mod tests {
             right: vec![Button::new("GitHub ↗", "link:https://github.com/piLeoni/drawland")],
             open: None,
             column: None,
+            panel: true,
             scroll: 0,
             tools: vec![Button::new("+", "zoom:1"), Button::new("−", "zoom:-1"), Button::new("≡", "column")],
             status: vec!["45.43750, 12.33580".into(), "8 m a character".into()],

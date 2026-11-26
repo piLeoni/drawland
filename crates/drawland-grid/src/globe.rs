@@ -42,7 +42,7 @@ pub fn make(grammar: &mut Grammar) {
 
 /// The share of the screen's shorter side the whole globe takes at the
 /// farthest zoom: the rest is room round it.
-pub const WHOLE: f64 = 0.85;
+pub const WHOLE: f64 = 0.7;
 
 /// The nearest a screen zooms in: ten centimetres a unit.
 pub const NEAREST: f64 = 100.0;
