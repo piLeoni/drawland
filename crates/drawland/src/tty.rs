@@ -29,13 +29,12 @@ use std::time::Instant;
 
 /// The styles `drawland term` opens without a profile, night first: text
 /// and 1-bit (a bitmap shown in Braille).
-const BUILT_IN: [(&str, &str); 7] = [
+const BUILT_IN: [(&str, &str); 6] = [
     ("night.js", include_str!("../term/night.js")),
     ("day.js", include_str!("../term/day.js")),
     ("ascii.js", include_str!("../term/ascii.js")),
     ("1-bit.js", include_str!("../term/1-bit.js")),
     ("1-bit-night.js", include_str!("../term/1-bit-night.js")),
-    ("1-bit-chart.js", include_str!("../term/1-bit-chart.js")),
     ("16-colour.js", include_str!("../term/16-colour.js")),
 ];
 
@@ -44,6 +43,13 @@ const BUILT_IN: [(&str, &str); 7] = [
 pub(crate) fn built_in(cache: &Path) -> Result<PathBuf, String> {
     let dir = cache.join("term");
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    // A style no longer built in goes, or it would still be offered.
+    for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        if name.to_str().is_some_and(|n| n.ends_with(".js") && !BUILT_IN.iter().any(|(b, _)| *b == n)) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
     for (name, text) in BUILT_IN {
         let path = dir.join(name);
         if std::fs::read_to_string(&path).ok().as_deref() != Some(text) {

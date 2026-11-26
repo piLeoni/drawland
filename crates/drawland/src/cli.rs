@@ -291,7 +291,7 @@ mod tests {
         let cache = std::env::temp_dir().join(format!("drawland-term-{}", std::process::id()));
         let night = crate::tty::built_in(&cache).unwrap();
         let names: Vec<String> = crate::styles::beside(&night, None).into_iter().map(|s| s.style.name).collect();
-        assert_eq!(names, ["night", "1-bit", "1-bit-chart", "1-bit-night", "16-colour", "ascii", "day"]);
+        assert_eq!(names, ["night", "1-bit", "1-bit-night", "16-colour", "ascii", "day"]);
         let _ = std::fs::remove_dir_all(&cache);
     }
 }
