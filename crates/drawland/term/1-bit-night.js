@@ -11,8 +11,8 @@ title("1-bit night")
 // ---------------------------------------------------------------------------
 
 output({
-  lat: 22.2988,
-  lng: 114.1722, // Tsim Sha Tsui, Hong Kong
+  lat: 45.4375,
+  lng: 12.3358,
   scale: "3m", // the ground one pixel spans
   projection: "webmercator",
   screen: { kind: "bitmap", width: "800px", height: "480px", invert: true },
@@ -28,24 +28,10 @@ const NAMED = [...MAJOR, "tertiary"]
 // ---------------------------------------------------------------------------
 
 const water = areas.polygons(features.tiles("water"))
-const canals = lines.of(features.tiles("waterway:canal,river"))
-// Rivers from a region across, streams only near: far out the tiles
-// hold thousands of them, and they hid the land.
-const streams = lines.of(features.tiles("waterway:stream"))
+const canals = lines.of(features.tiles("waterway:canal,river,stream"))
 // Parks on land only: a marine reserve (the Pelagos Sanctuary, a triangle
 // from Provence to Liguria to Corsica) is a park in the tiles, not on the sea.
-const parks = areas.difference(areas.polygons(features.tiles("parks", "grass")), water)
-// The land as an atlas draws it: woods, sand, marsh and glaciers from the
-// vector tiles (from about a region across the screen, their zoom 7), the
-// heights from the terrain tiles, which reach the globe.
-const woods = areas.difference(areas.polygons(features.tiles("forest")), water)
-const sand = areas.difference(areas.polygons(features.tiles("sand")), water)
-const marsh = areas.difference(areas.polygons(features.tiles("wetland")), water)
-const ice = areas.polygons(features.tiles("glacier"))
-const hills = areas.band({ elevMin: 600, elevMax: 1500 })
-const highlands = areas.band({ elevMin: 1500, elevMax: 3000 })
-const mountains = areas.band({ elevMin: 3000 })
-
+const parks = areas.difference(areas.polygons(features.tiles("parks", "grass", "forest")), water)
 const buildings = areas.polygons(features.tiles("buildings"))
 const roads = features.tiles("roads")
 const major = lines.of(features.where(roads, { class: MAJOR }))
@@ -61,23 +47,12 @@ const streetNames = features.where(features.tiles("road_names"), { class: NAMED 
 // 3. PAINT, bottom first
 // ---------------------------------------------------------------------------
 
-// The heights first, only far out: near, a town high up would be all one
-// grey. They darken as they climb.
-paint({ id: "hills", from: hills, maxzoom: 10, fill: { tone: 0.12 } })
-paint({ id: "highlands", from: highlands, maxzoom: 10, fill: { tone: 0.22 } })
-paint({ id: "mountains", from: mountains, maxzoom: 10, fill: { tone: 0.34 } })
 paint({ id: "water", from: water, fill: { pattern: "waves" } })
 paint({ id: "shore", from: lines.rings(water) })
-paint({ id: "canals", from: canals, minzoom: 9, halo: 1 })
-paint({ id: "streams", from: streams, minzoom: 11, halo: 1 })
+paint({ id: "canals", from: canals, halo: 1 })
+// Parks only from a town across: farther, a region's woods and fields were
+// seconds of every scene.
 paint({ id: "parks", from: parks, minzoom: 10, fill: { pattern: "stipple" } })
-// Sand dotted, marsh dashed, woods in small trees, over the heights;
-// glaciers white within a line.
-paint({ id: "sand", from: sand, fill: { pattern: "sparse", opaque: false } })
-paint({ id: "marsh", from: marsh, fill: { pattern: "marsh", opaque: false } })
-paint({ id: "woods", from: woods, fill: { pattern: "trees", opaque: false } })
-paint({ id: "glaciers", from: ice, fill: { pattern: "solid", ink: "white" } })
-paint({ id: "glacier_edges", from: lines.rings(ice) })
 // Inverted, a dot of ink is a lit window.
 paint({ id: "buildings", from: buildings, fill: { pattern: "dots" } })
 // Streets only from a town's width, railways from a region's.

@@ -91,6 +91,25 @@ pub fn union_all<'a>(polys: impl IntoIterator<Item = &'a Polygon<f64>>) -> Multi
     geo::unary_union(&oriented)
 }
 
+/// Polygons as they come, each oriented as [`union_all`] orients them, not
+/// merged: overlapping, for [`difference_unmerged`] or a screen's fill.
+pub fn gathered(polys: impl IntoIterator<Item = Polygon<f64>>) -> MultiPolygon<f64> {
+    MultiPolygon::new(polys.into_iter().filter(|p| p.exterior().0.len() >= 4).map(|p| p.orient(Direction::Default)).collect())
+}
+
+/// `a` ([`gathered`], overlapping) merged and `b` cut from it, in one pass:
+/// what `difference(&union_all(a), b)` gives.
+pub fn difference_unmerged(a: &MultiPolygon<f64>, b: &MultiPolygon<f64>) -> MultiPolygon<f64> {
+    if a.0.is_empty() {
+        return empty();
+    }
+    if b.0.is_empty() {
+        return union_all(&a.0);
+    }
+    let b = b.orient(Direction::Default);
+    geo::BooleanOps::difference_with_fill_rule(a, &b, geo::algorithm::bool_ops::FillRule::NonZero)
+}
+
 pub fn union_multi<'a>(parts: impl IntoIterator<Item = &'a MultiPolygon<f64>>) -> MultiPolygon<f64> {
     union_all(parts.into_iter().flat_map(|mp| mp.0.iter()))
 }
@@ -434,6 +453,24 @@ pub fn dash_line(line: &LineString<f64>, dash: f64, gap: f64) -> Lines {
 mod tests {
     use super::*;
     use geo::{line_string, polygon};
+
+    #[test]
+    fn a_cut_from_overlapping_polygons_is_the_cut_from_their_union() {
+        use geo::Area;
+        // Two overlapping squares, one wound the other way: even-odd would
+        // empty the overlap; and a third inside the first.
+        let a = polygon![(x: 0.0, y: 0.0), (x: 4.0, y: 0.0), (x: 4.0, y: 2.0), (x: 0.0, y: 2.0)];
+        let b = polygon![(x: 2.0, y: 0.0), (x: 2.0, y: 2.0), (x: 6.0, y: 2.0), (x: 6.0, y: 0.0)];
+        let c = polygon![(x: 1.0, y: 0.5), (x: 2.0, y: 0.5), (x: 2.0, y: 1.5), (x: 1.0, y: 1.5)];
+        let cut = MultiPolygon::new(vec![polygon![(x: 5.0, y: -1.0), (x: 7.0, y: -1.0), (x: 7.0, y: 3.0), (x: 5.0, y: 3.0)]]);
+        let polys = vec![a, b, c];
+        let one_pass = difference_unmerged(&gathered(polys.clone()), &cut);
+        let two = difference(&union_all(&polys), &cut);
+        assert!((one_pass.unsigned_area() - 10.0).abs() < 1e-9);
+        assert!((one_pass.unsigned_area() - two.unsigned_area()).abs() < 1e-9);
+        assert_eq!(one_pass.0.len(), 1);
+        assert!((difference_unmerged(&gathered(polys), &empty()).unsigned_area() - 12.0).abs() < 1e-9, "nothing cut: merged all the same");
+    }
 
     #[test]
     fn linemerge_joins_through_degree_two() {

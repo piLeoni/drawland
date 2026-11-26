@@ -478,7 +478,7 @@ fn run_graph(
 
     crate::fill::clear_cover_cache();
     let _cover_guard = CoverCacheGuard;
-    let unmerged = if matches!(want, Want::Paint(_)) { filled_only(grammar) } else { BTreeSet::new() };
+    let unmerged = unmerged(grammar, matches!(want, Want::Paint(_)));
     let found = Found { osm: &features, tiles: &tiles, by_layer: crate::tiles::by_layer(&tiles), data: &data };
     let values = evaluate(grammar, &found, &engine, draw, &unmerged)?;
     probe(draw, "areas+lines");
@@ -732,14 +732,22 @@ fn graticule_on_page(g: &crate::grammar::Graticule, within: &MultiPolygon<f64>, 
     })
 }
 
-/// The features' polygons (`areas.polygons`) a screen only fills: read by
-/// no def, draw entry, mask or clip, only by paint entries that fill them.
-/// A screen scans each polygon on its own (`drawland_grid::raster`), so
-/// these are left unmerged: the same dots, without the union of every
-/// building of a dense city that would otherwise be most of a scene's time.
-fn filled_only(grammar: &Grammar) -> BTreeSet<Name> {
+/// The features' polygons (`areas.polygons`) that need not be merged on
+/// their own, left as they come (each oriented), overlapping: those read only
+/// as the base of a difference (`areas.difference`), which cuts them and
+/// merges them in one pass (nonzero), and on a `screen` those only filled,
+/// since a screen scans each polygon on its own (`drawland_grid::raster`).
+/// The same area, the same dots, without a union of every building of a
+/// dense city, or every wood of a region, done twice.
+fn unmerged(grammar: &Grammar, screen: bool) -> BTreeSet<Name> {
     use crate::paint::Look;
-    let mut read: BTreeSet<Name> = grammar.all_defs().flat_map(|d| d.op.refs()).collect();
+    let mut read: BTreeSet<Name> = BTreeSet::new();
+    for d in grammar.all_defs() {
+        match &d.op {
+            Op::Difference(diff) if !diff.cut.is_empty() => read.extend(diff.cut.iter().cloned()),
+            op => read.extend(op.refs()),
+        }
+    }
     read.extend(grammar.draw.iter().map(|d| d.from.name.clone()));
     read.extend(grammar.compose.masks.iter().map(|(_, m)| m.from.name.clone()));
     for clip in grammar.compose.clip.values().chain([&grammar.compose.clip_default]) {
@@ -748,7 +756,7 @@ fn filled_only(grammar: &Grammar) -> BTreeSet<Name> {
         }
     }
     for p in &grammar.paint {
-        if p.from.module.is_some() || !matches!(p.look.base(), Look::Fill(_)) {
+        if !screen || p.from.module.is_some() || !matches!(p.look.base(), Look::Fill(_)) {
             read.insert(p.from.name.clone());
         }
     }
@@ -756,7 +764,7 @@ fn filled_only(grammar: &Grammar) -> BTreeSet<Name> {
 }
 
 /// Evaluate every non-fill def, in dependency order (waves); the polygons in
-/// `unmerged` (see [`filled_only`]) are gathered, not merged.
+/// `unmerged` (see [`unmerged`]) are gathered, not merged.
 fn evaluate(
     grammar: &Grammar,
     features: &Found,
@@ -767,8 +775,15 @@ fn evaluate(
     let eval = |name: &Name, op: &Op, done: &BTreeMap<Name, Value>| match op {
         Op::Polygons(of) if unmerged.contains(name) => {
             let feats = done.get(of).ok_or_else(|| format!("{of} is missing"))?.features(of).map_err(|e| e.to_string())?;
-            let polys = feats.iter().flat_map(|f| geom::polygons(&f.geometry)).filter(|p| p.exterior().0.len() >= 4).collect();
-            Ok(Value::Area(MultiPolygon::new(polys)))
+            Ok(Value::Area(geom::gathered(feats.iter().flat_map(|f| geom::polygons(&f.geometry)))))
+        }
+        Op::Difference(d) if unmerged.contains(&d.base) => {
+            let area = |n: &Name| done.get(n).ok_or_else(|| format!("{n} is missing"))?.area(n).map_err(|e| e.to_string());
+            let mut base = geom::difference_unmerged(area(&d.base)?, area(&d.cut[0])?);
+            for cut in &d.cut[1..] {
+                base = geom::difference(&base, area(cut)?);
+            }
+            Ok(Value::Area(base))
         }
         _ => eval_op(op, done, features, engine),
     };
@@ -1956,7 +1971,7 @@ mod tests {
     }
 
     #[test]
-    fn a_screen_leaves_polygons_it_only_fills_unmerged() {
+    fn polygons_only_filled_or_cut_are_left_unmerged() {
         let grammar = from_yaml(
             "output: { screen: { kind: bitmap, width: 40, height: 20 } }\n\
              $features:\n  b: { osm_select: { building: yes } }\n\

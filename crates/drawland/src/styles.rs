@@ -58,19 +58,19 @@ mod tests {
     /// heights the 1-bit style paints only far out ask for no elevation near.
     #[test]
     fn a_scene_near_leaves_out_the_heights_painted_far() {
-        let source = include_str!("../term/1-bit.js");
+        let source = include_str!("../term/day.js");
         let grammar = drawland_script::evaluate(source).unwrap();
         assert!(grammar.draws_terrain(), "the style paints heights far out");
         let screen = grammar.output.screen.unwrap();
         let scene = |metres_a_pixel: f64| {
-            let view = drawland_grid::View::at(139.7, 35.66, metres_a_pixel * 1000.0, screen);
+            let view = drawland_grid::View::at(-73.98, 40.75, metres_a_pixel * 1000.0, screen);
             drawland_grid::scene::grammar(&grammar, &view).unwrap().0
         };
-        let near = scene(3.0);
+        let near = scene(8.0);
         assert!(!near.draws_terrain(), "near: no heights painted, no elevation fetched");
         assert!(near.paint.iter().all(|p| !["hills", "highlands", "mountains"].contains(&p.id.as_str())));
         assert!(near.paint.iter().any(|p| p.id == "streets"), "what shows near stays");
-        let far = scene(185.0);
+        let far = scene(3000.0);
         assert!(far.draws_terrain(), "far: the heights are painted");
     }
 }

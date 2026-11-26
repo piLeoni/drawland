@@ -19,8 +19,8 @@ const EGA = {
 }
 
 output({
-  lat: 47.6062,
-  lng: -122.3321, // downtown Seattle
+  lat: 45.4375,
+  lng: 12.3358,
   scale: "3m", // the ground one pixel spans
   projection: "webmercator",
   // EGA's sixteen, in the order of `EGA` above (written out, so the
@@ -44,24 +44,10 @@ const NAMED = [...MAJOR, "tertiary"]
 // ---------------------------------------------------------------------------
 
 const water = areas.polygons(features.tiles("water"))
-const canals = lines.of(features.tiles("waterway:canal,river"))
-// Rivers from a region across, streams only near: far out the tiles
-// hold thousands of them, and they hid the land.
-const streams = lines.of(features.tiles("waterway:stream"))
+const canals = lines.of(features.tiles("waterway:canal,river,stream"))
 // Parks on land only: a marine reserve (the Pelagos Sanctuary, a triangle
 // from Provence to Liguria to Corsica) is a park in the tiles, not on the sea.
-const parks = areas.difference(areas.polygons(features.tiles("parks", "grass")), water)
-// The land as an atlas draws it: woods, sand, marsh and glaciers from the
-// vector tiles (from about a region across the screen, their zoom 7), the
-// heights from the terrain tiles, which reach the globe.
-const woods = areas.difference(areas.polygons(features.tiles("forest")), water)
-const sand = areas.difference(areas.polygons(features.tiles("sand")), water)
-const marsh = areas.difference(areas.polygons(features.tiles("wetland")), water)
-const ice = areas.polygons(features.tiles("glacier"))
-const hills = areas.band({ elevMin: 600, elevMax: 1500 })
-const highlands = areas.band({ elevMin: 1500, elevMax: 3000 })
-const mountains = areas.band({ elevMin: 3000 })
-
+const parks = areas.difference(areas.polygons(features.tiles("parks", "grass", "forest")), water)
 const buildings = areas.polygons(features.tiles("buildings"))
 const roads = features.tiles("roads")
 const major = lines.of(features.where(roads, { class: MAJOR }))
@@ -77,26 +63,14 @@ const streetNames = features.where(features.tiles("road_names"), { class: NAMED 
 // 3. PAINT, bottom first
 // ---------------------------------------------------------------------------
 
-// The heights first, only far out: near, a town high up would be all one
-// grey. They darken as they climb.
-paint({ id: "hills", from: hills, maxzoom: 10, fill: { tone: 0.12, ink: EGA.brown } })
-paint({ id: "highlands", from: highlands, maxzoom: 10, fill: { tone: 0.25, ink: EGA.brown } })
-paint({ id: "mountains", from: mountains, maxzoom: 10, fill: { tone: 0.45, ink: EGA.brown } })
 paint({ id: "sea", from: water, fill: { pattern: "solid", ink: EGA.lightBlue } })
 paint({ id: "waves", from: water, fill: { pattern: "waves", ink: EGA.blue, opaque: false } })
 paint({ id: "shore", from: lines.rings(water), line: { ink: EGA.blue } })
-paint({ id: "canals", from: canals, minzoom: 9, line: { ink: EGA.blue }, halo: 1 })
-paint({ id: "streams", from: streams, minzoom: 11, line: { ink: EGA.blue }, halo: 1 })
-paint({ id: "grass", from: parks, minzoom: 10, fill: { pattern: "solid", ink: EGA.lightGreen } })
+paint({ id: "canals", from: canals, line: { ink: EGA.blue }, halo: 1 })
+paint({ id: "grass", from: parks, fill: { pattern: "solid", ink: EGA.lightGreen } })
+// Parks only from a town across: farther, a region's woods and fields were
+// seconds of every scene.
 paint({ id: "parks", from: parks, minzoom: 10, fill: { pattern: "stipple", ink: EGA.green, opaque: false } })
-// Sand yellow, marsh dashed in cyan, woods in green trees over the
-// heights; glaciers white within a light cyan line.
-paint({ id: "sand", from: sand, fill: { pattern: "solid", ink: EGA.yellow } })
-paint({ id: "dunes", from: sand, fill: { pattern: "sparse", ink: EGA.brown, opaque: false } })
-paint({ id: "marsh", from: marsh, fill: { pattern: "marsh", ink: EGA.cyan, opaque: false } })
-paint({ id: "woods", from: woods, fill: { pattern: "trees", ink: EGA.green, opaque: false } })
-paint({ id: "glaciers", from: ice, fill: { pattern: "solid", ink: EGA.white } })
-paint({ id: "glacier_edges", from: lines.rings(ice), line: { ink: EGA.lightCyan } })
 paint({ id: "buildings", from: buildings, fill: { pattern: "solid", ink: EGA.darkGrey } })
 // Streets only from a town's width, railways from a region's.
 paint({ id: "streets", from: minor, minzoom: 12, halo: 1 })

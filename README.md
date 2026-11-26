@@ -351,18 +351,18 @@ paper: `-o map.svg` writes it for the pen, its pixels as strokes along their
 rows and its characters in a single-line font, a pen for each colour.
 
 ```bash
-drawland configs/1-bit.js -o tokyo.png               # a 1-bit PNG (or .pbm)
+drawland configs/1-bit.js -o venice.png              # a 1-bit PNG (or .pbm)
 drawland configs/terminal-ascii.js -o chicago.svg    # the ASCII map for the plotter
 drawland configs/terminal.js -o -                    # straight to the terminal (or .ans, .txt, .html, .png)
 drawland term                                        # the map in this terminal, the screen styles built in: arrows move, + and - zoom, q quits
-drawland term configs/1-bit.js --address "Shinjuku, Tokyo"   # any screen profile, a bitmap in Braille
+drawland term configs/1-bit.js --address "Rialto, Venezia"   # any screen profile, a bitmap in Braille
 drawland serve configs/1-bit.js --port 8701          # the map in a web page, moved live: drag, wheel, pixel ×1–×8
 drawland serve configs/terminal.js --port 8702       # the same for text cells, side by side
 ```
 
 | `configs/1-bit.js` (800 × 480) | `configs/terminal.js` (120 × 44 cells) |
 |---|---|
-| ![Tokyo in 1 bit](docs/gallery/screen-1-bit.png) | ![Hollywood in a terminal](docs/gallery/screen-terminal.png) |
+| ![Venice in 1 bit](docs/gallery/screen-1-bit.png) | ![Hollywood in a terminal](docs/gallery/screen-terminal.png) |
 
 ## Repository layout
 
