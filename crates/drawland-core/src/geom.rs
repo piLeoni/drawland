@@ -88,8 +88,43 @@ pub fn union_all<'a>(polys: impl IntoIterator<Item = &'a Polygon<f64>>) -> Multi
     if oriented.is_empty() {
         return empty();
     }
-    geo::unary_union(&oriented)
+    solid(geo::unary_union(&oriented))
 }
+
+/// `m` without its spikes: rings of no area, a way out and back along
+/// itself, which a union can leave where two areas meet along one line
+/// and cancel (the sea either side of the antimeridian on a globe). As a
+/// hole a spike fills nothing, but its ring is a line a shore draws, a
+/// seam across the sea; as an outside it is no area at all.
+pub fn solid(m: MultiPolygon<f64>) -> MultiPolygon<f64> {
+    let spike = |r: &LineString<f64>| {
+        let length: f64 = r.0.windows(2).map(|w| (w[1].x - w[0].x).hypot(w[1].y - w[0].y)).sum();
+        // Taken from its first point, so a spike far from the origin sums
+        // to nothing, not to the rounding of large products.
+        let o = r.0.first().copied().unwrap_or(Coord { x: 0.0, y: 0.0 });
+        let twice_area: f64 = r.0.windows(2).map(|w| (w[0].x - o.x) * (w[1].y - o.y) - (w[1].x - o.x) * (w[0].y - o.y)).sum();
+        twice_area.abs() <= SPIKE * length * length
+    };
+    if !m.0.iter().any(|p| spike(p.exterior()) || p.interiors().iter().any(spike)) {
+        return m;
+    }
+    MultiPolygon::new(
+        m.0.into_iter()
+            .filter(|p| !spike(p.exterior()))
+            .map(|p| {
+                let (outside, holes) = p.into_inner();
+                Polygon::new(outside, holes.into_iter().filter(|h| !spike(h)).collect())
+            })
+            .collect(),
+    )
+}
+
+/// A ring whose twice its area is under this share of its length squared
+/// is no area, a spike: as wide as a micrometre a metre long, or less. (A
+/// spike a union leaves comes back a ten-millionth of a unit off its way
+/// out, 1e-9 to 1e-7 of its length squared; a river a kilometre long and
+/// ten metres wide is 1e-2.)
+const SPIKE: f64 = 1e-6;
 
 /// Polygons as they come, each oriented as [`union_all`] orients them, not
 /// merged: overlapping, for [`difference_unmerged`] or a screen's fill.
@@ -107,7 +142,7 @@ pub fn difference_unmerged(a: &MultiPolygon<f64>, b: &MultiPolygon<f64>) -> Mult
         return union_all(&a.0);
     }
     let b = b.orient(Direction::Default);
-    geo::BooleanOps::difference_with_fill_rule(a, &b, geo::algorithm::bool_ops::FillRule::NonZero)
+    solid(geo::BooleanOps::difference_with_fill_rule(a, &b, geo::algorithm::bool_ops::FillRule::NonZero))
 }
 
 pub fn union_multi<'a>(parts: impl IntoIterator<Item = &'a MultiPolygon<f64>>) -> MultiPolygon<f64> {
@@ -118,14 +153,14 @@ pub fn difference(a: &MultiPolygon<f64>, b: &MultiPolygon<f64>) -> MultiPolygon<
     if a.0.is_empty() || b.0.is_empty() {
         return a.clone();
     }
-    a.difference(b)
+    solid(a.difference(b))
 }
 
 pub fn intersection(a: &MultiPolygon<f64>, b: &MultiPolygon<f64>) -> MultiPolygon<f64> {
     if a.0.is_empty() || b.0.is_empty() {
         return empty();
     }
-    a.intersection(b)
+    solid(a.intersection(b))
 }
 
 /// Close the gaps, up to `reach` wide, between `of` and the edges of `frame`
@@ -453,6 +488,26 @@ pub fn dash_line(line: &LineString<f64>, dash: f64, gap: f64) -> Lines {
 mod tests {
     use super::*;
     use geo::{line_string, polygon};
+
+    #[test]
+    fn a_union_leaves_no_spike_where_two_areas_cancel_along_a_line() {
+        // A square with a hole that is a spike, out and back along a line
+        // (as the sea either side of the antimeridian leaves on a globe):
+        // gone, the square whole.
+        let spike = LineString::from(vec![(402.0, 405.0), (403.0, 407.0), (404.0, 409.0), (403.0, 407.0), (402.0, 405.0)]);
+        let square = Polygon::new(LineString::from(vec![(400.0, 400.0), (410.0, 400.0), (410.0, 410.0), (400.0, 410.0), (400.0, 400.0)]), vec![spike.clone()]);
+        let m = solid(MultiPolygon::new(vec![square.clone(), Polygon::new(spike, vec![])]));
+        assert_eq!(m.0.len(), 1, "a spike as an outside is no area");
+        assert!(m.0[0].interiors().is_empty(), "nor as a hole");
+        // Nor one that comes back a hair off its way out, as a union's do.
+        let off = LineString::from(vec![(402.0, 405.0), (403.0, 407.0), (404.0, 409.0), (403.0, 407.0000001), (402.0, 405.0)]);
+        let m = solid(MultiPolygon::new(vec![Polygon::new(square.exterior().clone(), vec![off])]));
+        assert!(m.0[0].interiors().is_empty());
+        // A real hole, however thin, stays: a hundredth wide, six long.
+        let thin = LineString::from(vec![(402.0, 405.0), (408.0, 405.0), (408.0, 405.01), (402.0, 405.01), (402.0, 405.0)]);
+        let with = Polygon::new(square.exterior().clone(), vec![thin]);
+        assert_eq!(solid(MultiPolygon::new(vec![with])).0[0].interiors().len(), 1);
+    }
 
     #[test]
     fn a_cut_from_overlapping_polygons_is_the_cut_from_their_union() {
