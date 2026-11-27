@@ -49,11 +49,13 @@ const streetNames = features.where(features.tiles("road_names"), { class: NAMED 
 // ---------------------------------------------------------------------------
 
 paint({ id: "water", from: water, fill: { pattern: "waves" } })
-paint({ id: "shore", from: lines.rings(water) })
-paint({ id: "canals", from: canals, halo: 1 })
 // Parks only from a town across: farther, a region's woods and fields were
 // seconds of every scene.
 paint({ id: "parks", from: parks, minzoom: 10, fill: { pattern: "stipple" } })
+// The shore and the rivers over the parks: a stipple lays its paper too, and
+// where a shore's pixels fall on the land's side it broke the line.
+paint({ id: "shore", from: lines.rings(water) })
+paint({ id: "canals", from: canals, halo: 1 })
 paint({ id: "buildings", from: buildings, fill: { pattern: "solid" } })
 // Streets only from a town's width, railways from a region's.
 paint({ id: "streets", from: minor, minzoom: 12, halo: 1 })
