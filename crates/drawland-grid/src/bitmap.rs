@@ -78,13 +78,15 @@ impl Bitmap {
         out
     }
 
-    /// A 1-bit bitmap in a theme's two colours (white its paper, black
-    /// its ink, as shown after `invert`); one in a palette as it is.
+    /// A 1-bit bitmap in a theme's two colours (white the lighter, black
+    /// the darker, as shown after `invert`: a day stays light and a night
+    /// dark on any theme); one in a palette as it is.
     pub fn themed(&self, theme: &crate::ui::Palette) -> Bitmap {
         if self.palette.is_some() {
             return self.clone();
         }
-        let two = Palette::new(&[theme.paper, theme.ink]).ok();
+        let (dark, light) = theme.dark_light();
+        let two = Palette::new(&[light, dark]).ok();
         let mut out = Bitmap::with_palette(self.width, self.height, two, false);
         for y in 0..self.height {
             for x in 0..self.width {
@@ -328,16 +330,21 @@ pub fn line_mask(lines: &[geo::LineString<f64>], l: &LinePaint, to: ToDots, w: u
 #[cfg(test)]
 mod palette_tests {
     #[test]
-    fn a_theme_lays_its_paper_for_white_and_its_ink_for_black() {
+    fn a_theme_lays_its_lighter_colour_for_white_and_its_darker_for_black() {
+        // Ember is dark (its paper near black, its ink amber): a day's white
+        // ground stays the light one.
         let ember = crate::ui::Palette::named("ember");
         let mut b = Bitmap::new(2, 1, false);
         b.put(1, 0, true);
         let t = b.themed(&ember);
-        assert_eq!((t.colour(0, 0), t.colour(1, 0)), (ember.paper, ember.ink));
+        assert_eq!((t.colour(0, 0), t.colour(1, 0)), (ember.ink, ember.paper));
         let mut inverted = Bitmap::new(2, 1, true);
         inverted.put(1, 0, true);
         let t = inverted.themed(&ember);
-        assert_eq!((t.colour(0, 0), t.colour(1, 0)), (ember.ink, ember.paper), "an inverted bitmap: its black ground the ink");
+        assert_eq!((t.colour(0, 0), t.colour(1, 0)), (ember.paper, ember.ink), "an inverted bitmap: its black ground the dark one");
+        // On paper, light already: as it is.
+        let paper = crate::ui::Palette::named("paper");
+        assert_eq!(b.themed(&paper).colour(0, 0), paper.paper);
     }
 
     use super::*;

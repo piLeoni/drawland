@@ -680,18 +680,34 @@ impl Palette {
         name != OWN_COLOURS
     }
 
+    /// The darker and the lighter of the theme's paper and ink: what a
+    /// map's black and white become, whichever way round the theme has them
+    /// (a day stays light on a dark theme, a night dark on a light one).
+    pub fn dark_light(&self) -> (Rgb, Rgb) {
+        if self.lightness(self.paper) <= self.lightness(self.ink) { (self.paper, self.ink) } else { (self.ink, self.paper) }
+    }
+
     /// `c` in this theme's colours: its lightness (CIE L*) kept, taken
-    /// from the scale between paper and ink, as a monochrome monitor shows
-    /// everything in one colour at many brightnesses. On a light theme a
-    /// dark map comes out light: the scale runs the other way.
+    /// from the scale between the theme's darker and lighter colours, as a
+    /// monochrome monitor shows everything in one colour at many
+    /// brightnesses. A light map stays light and a dark one dark, on any
+    /// theme.
     pub fn tint(&self, c: Rgb) -> Rgb {
+        let (dark, light) = self.dark_light();
+        let t = self.lightness(c);
+        let m = |a: u8, b: u8| (a as f64 + (b as f64 - a as f64) * t).round() as u8;
+        Rgb(m(dark.0, light.0), m(dark.1, light.1), m(dark.2, light.2))
+    }
+
+    /// CIE L*, 0 to 1.
+    fn lightness(&self, c: Rgb) -> f64 {
         let lin = |v: u8| {
             let v = v as f64 / 255.0;
             if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
         };
         let y = 0.2126 * lin(c.0) + 0.7152 * lin(c.1) + 0.0722 * lin(c.2);
         let l = if y > 216.0 / 24389.0 { 116.0 * y.cbrt() - 16.0 } else { y * 24389.0 / 27.0 };
-        self.mix((l / 100.0).clamp(0.0, 1.0))
+        (l / 100.0).clamp(0.0, 1.0)
     }
 
     fn mix(&self, t: f64) -> Rgb {
@@ -961,15 +977,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_theme_tints_by_lightness_between_its_paper_and_ink() {
+    fn a_theme_tints_by_lightness_between_its_dark_and_light() {
         let phosphor = Palette::named("phosphor");
         assert_eq!(phosphor.tint(Rgb(0, 0, 0)), phosphor.paper);
         assert_eq!(phosphor.tint(Rgb(255, 255, 255)), phosphor.ink);
         // Lighter in, brighter out; the hue is the theme's.
         let (dim, bright) = (phosphor.tint(Rgb(0x0a, 0x22, 0x40)), phosphor.tint(Rgb(0xe2, 0xc1, 0x5a)));
         assert!(dim.1 < bright.1);
-        // A light theme turns a dark map light.
-        assert_eq!(Palette::named("paper").tint(Rgb(0, 0, 0)), Rgb(0xff, 0xff, 0xff));
+        // A light theme keeps a dark map dark: night stays night.
+        assert_eq!(Palette::named("paper").tint(Rgb(0, 0, 0)), Rgb(0, 0, 0));
+        assert_eq!(Palette::named("silk").tint(Rgb(255, 255, 255)), Palette::named("silk").paper);
         assert!(!Palette::recolours(OWN_COLOURS) && Palette::recolours("ember"));
     }
 

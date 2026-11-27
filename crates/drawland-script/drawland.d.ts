@@ -657,8 +657,10 @@ interface Screen {
   /**
    * Whether a page's theme recolours the screen, as it does a drawing's
    * default ink (default `true`): on draw.land a 1-bit bitmap in the
-   * theme's paper and ink, text tinted to it. `false` keeps the style's
-   * own colours on every theme; a `palette` always does.
+   * theme's two colours, its white the lighter and its black the darker,
+   * text tinted to it with its lightness kept, so a day stays light and a
+   * night dark on any theme. `false` keeps the style's own colours on
+   * every theme; a `palette` always does.
    */
   themed?: boolean
 }
