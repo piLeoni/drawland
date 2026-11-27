@@ -315,8 +315,13 @@ pub fn model(ui: &Ui, styles: &[Style], now: &Now, host: Host) -> Model {
     let column = ui.column.then(|| {
         let mut lines = vec![
             Line::Head("search".into()),
+            // Blank rows round the field: on 1 bit its frame runs through them.
+            Line::Blank,
             Line::Field { text: ui.query.clone(), hint: "/ a place".into(), action: "search".into(), typing: ui.typing },
         ];
+        if ui.note.is_some() || !ui.found.is_empty() {
+            lines.push(Line::Blank);
+        }
         if let Some(note) = &ui.note {
             lines.push(Line::Dim(note.clone()));
         }
@@ -585,7 +590,7 @@ mod tests {
         let now = Now { lat: 0.0, lng: 0.0, scale: 3000.0, kind: ScreenKind::Text, size: (100, 60), ms: None, loading: false, error: None };
         let c = Chrome::lay(&model(&ui, &[], &now, Host::Terminal), 100, 30);
         let y = (0..30).find(|&y| row(&c, y).contains("Venezia_")).expect("the field, a caret after the words");
-        assert_eq!(c.hit(80, y + 1), Some(venice.action().as_str()), "{}", row(&c, y + 1));
+        assert_eq!(c.hit(80, y + 2), Some(venice.action().as_str()), "a blank row, then the places: {}", row(&c, y + 2));
         assert_eq!(Match::from_action(venice.action().strip_prefix("go:").unwrap()).map(|m| m.bbox), Some(venice.bbox));
         // Venice's box, some 5.5 km across and 7.8 down, on 100 × 60 units:
         // 7.8 km / 60 with room round it, 160 m a unit.

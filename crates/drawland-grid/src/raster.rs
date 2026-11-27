@@ -181,23 +181,40 @@ pub fn clip(a: (f64, f64), b: (f64, f64), lo: (f64, f64), hi: (f64, f64)) -> Opt
 /// line is cut to a margin round the grid first, so one far off it costs
 /// nothing. Consecutive points within a line share their dot.
 pub fn line_dots(line: &LineString<f64>, to: ToDots, w: usize, h: usize) -> Vec<Vec<(i64, i64)>> {
+    line_runs(line, to, w, h).into_iter().map(|(_, run)| run).collect()
+}
+
+/// [`line_dots`], each run with the steps from the line's own start to its
+/// first dot, wherever the grid cuts it: a dash counted from there stays
+/// where it is on the line as the line moves under the grid.
+pub fn line_runs(line: &LineString<f64>, to: ToDots, w: usize, h: usize) -> Vec<(i64, Vec<(i64, i64)>)> {
     let margin = 2.0;
     let lo = (-margin, -margin);
     let hi = (w as f64 + margin, h as f64 + margin);
-    let mut runs: Vec<Vec<(i64, i64)>> = Vec::new();
+    let mut runs: Vec<(i64, Vec<(i64, i64)>)> = Vec::new();
     let mut run: Vec<(i64, i64)> = Vec::new();
+    let mut phase = 0;
     let mut joined_at: Option<(f64, f64)> = None;
+    // Steps along the line to where each segment starts (a segment of n
+    // Bresenham steps is n + 1 dots, its last the next one's first).
+    let mut along = 0i64;
+    let steps = |p: (f64, f64), q: (f64, f64)| ((q.0.floor() - p.0.floor()).abs()).max((q.1.floor() - p.1.floor()).abs()) as i64;
     for pair in line.0.windows(2) {
-        let (a, b) = (to.at(pair[0]), to.at(pair[1]));
-        let Some((a, b)) = clip(a, b, lo, hi) else {
+        let (fa, fb) = (to.at(pair[0]), to.at(pair[1]));
+        let start = along;
+        along += steps(fa, fb);
+        let Some((a, b)) = clip(fa, fb, lo, hi) else {
             if !run.is_empty() {
-                runs.push(std::mem::take(&mut run));
+                runs.push((phase, std::mem::take(&mut run)));
             }
             joined_at = None;
             continue;
         };
-        if joined_at.is_none_or(|j| (j.0 - a.0).abs() > 1e-9 || (j.1 - a.1).abs() > 1e-9) && !run.is_empty() {
-            runs.push(std::mem::take(&mut run));
+        if joined_at.is_none_or(|j| (j.0 - a.0).abs() > 1e-9 || (j.1 - a.1).abs() > 1e-9) {
+            if !run.is_empty() {
+                runs.push((phase, std::mem::take(&mut run)));
+            }
+            phase = start + steps(fa, a);
         }
         let (mut x, mut y) = (a.0.floor() as i64, a.1.floor() as i64);
         let (x1, y1) = (b.0.floor() as i64, b.1.floor() as i64);
@@ -224,7 +241,7 @@ pub fn line_dots(line: &LineString<f64>, to: ToDots, w: usize, h: usize) -> Vec<
         joined_at = Some(b);
     }
     if !run.is_empty() {
-        runs.push(run);
+        runs.push((phase, run));
     }
     runs
 }
@@ -293,6 +310,19 @@ mod tests {
         assert_eq!(runs[0][0], (0, 0));
         assert!(runs[0].windows(2).all(|p| (p[0].0 - p[1].0).abs() <= 1 && (p[0].1 - p[1].1).abs() <= 1));
         assert!(runs[0].iter().all(|&(x, _)| x <= 10));
+    }
+
+    #[test]
+    fn a_runs_steps_are_counted_from_the_lines_start_wherever_the_grid_cuts_it() {
+        // A line from far left, cut by the grid's margin: the same dot of the
+        // line has the same count, however far the line has moved.
+        for shift in [0.0, 3.0, 7.0] {
+            let l = LineString::from(vec![(-40.0 + shift, 1.5), (-10.0 + shift, 1.5), (60.0 + shift, 1.5)]);
+            let runs = line_runs(&l, ToDots { per_dot: 1.0 }, 20, 4);
+            assert_eq!(runs.len(), 1);
+            let (phase, dots) = &runs[0];
+            assert_eq!(phase - (dots[0].0 - (-40.0f64 + shift).floor() as i64), 0, "shift {shift}");
+        }
     }
 
     #[test]

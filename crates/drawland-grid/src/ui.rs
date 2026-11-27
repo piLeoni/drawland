@@ -39,6 +39,9 @@ pub enum Role {
     Seam,
     /// The column's ground, under its cards: a pixel pattern on 1 bit.
     Ground,
+    /// A field to type in: a control's ground on text; on 1 bit framed
+    /// half a cell above and below its row, its words in the middle.
+    Field,
 }
 
 impl Role {
@@ -596,12 +599,14 @@ impl Chrome {
                 }
                 Line::Field { text, hint, action, typing } => {
                     row(&mut s, y);
-                    s.fill(left, y, end - left, 1, Role::Button);
-                    // The end of what is typed, when it is longer than the field.
+                    s.fill(left, y, end - left, 1, Role::Field);
+                    // Two cells in from its frame (a glyph touches its cell's
+                    // edge, so one would put the words against it); the end
+                    // of what is typed, when it is longer than the field.
                     let shown = if text.is_empty() && !typing { hint.clone() } else { format!("{text}{}", if *typing { "_" } else { "" }) };
-                    let room = (end - left).saturating_sub(2);
+                    let room = (end - left).saturating_sub(4);
                     let skip = shown.chars().count().saturating_sub(room);
-                    s.write(left + 1, y, &shown.chars().skip(skip).collect::<String>(), Role::Button, end - 1);
+                    s.write(left + 2, y, &shown.chars().skip(skip).collect::<String>(), Role::Field, end - 2);
                     s.zone(left, y, end - left, 1, action);
                 }
                 Line::Pick(b) => {
@@ -709,7 +714,7 @@ impl Palette {
     pub fn colours(&self, role: Role) -> (Rgb, Rgb) {
         match role {
             Role::Bar => (self.mix(0.92), self.bar()),
-            Role::Button => (self.mix(0.92), self.mix(0.2)),
+            Role::Button | Role::Field => (self.mix(0.92), self.mix(0.2)),
             Role::Seam => (self.mix(0.4), self.mix(0.2)),
             Role::Ground => (self.mix(0.3), self.mix(0.02)),
             Role::On => (self.paper, self.ink),
@@ -777,11 +782,22 @@ impl<'a> Pixels<'a> {
         let y = y.clamp(0, fh as isize - 1) as usize;
         // The bar's rule under it and the status line's over it.
         let edge = (in_bar && py + 1 == band) || (in_foot && py == foot);
-        if let Some(black) = self.card_edge(px, py) {
-            return Some(black);
+        // A box (a menu dropped down) is over the column's cards: their
+        // frames and shadows stop at it.
+        let in_box = c.boxes.iter().any(|&(bx, by, bw, bh)| (bx * fw..(bx + bw) * fw).contains(&px) && (by * fh..(by + bh) * fh).contains(&py));
+        if !in_box {
+            if let Some(black) = self.card_edge(px, py) {
+                return Some(black);
+            }
         }
         if let Some(black) = self.box_edge(px, py, ch) {
             return Some(black);
+        }
+        // A field's frame, in its row and half the rows round it.
+        if role == Role::Field || (role == Role::Panel && ch == ' ') {
+            if let Some(black) = self.field_edge(cx, cy, x, y) {
+                return Some(black || ink);
+            }
         }
         // The column's edge: a pixel's line at the cell's left, its ground
         // pattern the rest of the cell.
@@ -846,6 +862,32 @@ impl<'a> Pixels<'a> {
         let (cx, cy) = (px / fw, py / fh);
         let edge_cell = cx == bx || cx + 1 == bx + bw || cy == by || cy + 1 == by + bh;
         (edge_cell && matches!(ch, '─' | '│' | '┌' | '┐' | '└' | '┘')).then_some(false)
+    }
+
+    /// A field's frame at `(x, y)` in cell `(cx, cy)`: its sides down its
+    /// row, its top and bottom through the middle of the rows above and
+    /// below (blank rows of its card), so its words have room round them;
+    /// corners rounded. `None` outside the field's box.
+    fn field_edge(&self, cx: usize, cy: usize, x: usize, y: usize) -> Option<bool> {
+        let (fw, fh) = (self.font.width, self.font.height);
+        let c = self.chrome;
+        let field = |cx: isize, cy: isize| {
+            cx >= 0 && cy >= 0 && (cx as usize) < c.width && (cy as usize) < c.height && c.cell(cx as usize, cy as usize).is_some_and(|(_, r)| r == Role::Field)
+        };
+        let (cx, cy) = (cx as isize, cy as isize);
+        let mid = fh / 2;
+        let (row, edge) = if field(cx, cy) {
+            (cy, false)
+        } else if field(cx, cy + 1) && y >= mid {
+            (cy + 1, y == mid)
+        } else if field(cx, cy - 1) && y <= mid {
+            (cy - 1, y == mid)
+        } else {
+            return None;
+        };
+        let side = (!field(cx - 1, row) && x == 0) || (!field(cx + 1, row) && x + 1 == fw);
+        let corner = side && row != cy && y == mid;
+        Some(!corner && (side || edge))
     }
 
     /// Whether `(x, y)` in cell `(cx, cy)` is on its control's frame.

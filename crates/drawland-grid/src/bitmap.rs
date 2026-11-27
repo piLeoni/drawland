@@ -6,7 +6,7 @@
 use crate::font::font;
 use crate::pattern::{tone_at, Pattern};
 use crate::place::{letter_at, Placed};
-use crate::raster::{area_mask, line_dots, Mask, ToDots};
+use crate::raster::{area_mask, line_runs, Mask, ToDots};
 use crate::text::Text;
 use drawland_core::grammar_run::{PaintShape, Painted};
 use drawland_core::paint::{FillPaint, Ink, LinePaint, Look, Marker, Palette, Rgb};
@@ -290,7 +290,8 @@ fn fill(bmp: &mut Bitmap, area: &Mask, f: &FillPaint, origin: (i64, i64)) {
 }
 
 /// The pixels lines cover: a line a pixel wide stepped dot to dot, widened
-/// by a round brush, cut into dashes along each run.
+/// by a round brush, cut into dashes counted from each line's own start
+/// (so a dashed line moved under the screen keeps its dashes in place).
 pub fn line_mask(lines: &[geo::LineString<f64>], l: &LinePaint, to: ToDots, w: usize, h: usize) -> Mask {
     let mut mask = Mask::new(w, h);
     let width = l.width as i64;
@@ -308,10 +309,10 @@ pub fn line_mask(lines: &[geo::LineString<f64>], l: &LinePaint, to: ToDots, w: u
         })
         .collect();
     for line in lines {
-        for run in line_dots(line, to, w, h) {
+        for (phase, run) in line_runs(line, to, w, h) {
             for (k, &(x, y)) in run.iter().enumerate() {
                 if let Some([on, off]) = l.dash {
-                    if (k as u32) % (on + off) >= on {
+                    if (phase + k as i64).rem_euclid((on + off) as i64) >= on as i64 {
                         continue;
                     }
                 }
