@@ -600,13 +600,12 @@ impl Chrome {
                 Line::Field { text, hint, action, typing } => {
                     row(&mut s, y);
                     s.fill(left, y, end - left, 1, Role::Field);
-                    // Two cells in from its frame (a glyph touches its cell's
-                    // edge, so one would put the words against it); the end
-                    // of what is typed, when it is longer than the field.
+                    // A cell in from its frame; the end of what is typed,
+                    // when it is longer than the field.
                     let shown = if text.is_empty() && !typing { hint.clone() } else { format!("{text}{}", if *typing { "_" } else { "" }) };
-                    let room = (end - left).saturating_sub(4);
+                    let room = (end - left).saturating_sub(2);
                     let skip = shown.chars().count().saturating_sub(room);
-                    s.write(left + 2, y, &shown.chars().skip(skip).collect::<String>(), Role::Field, end - 2);
+                    s.write(left + 1, y, &shown.chars().skip(skip).collect::<String>(), Role::Field, end - 1);
                     s.zone(left, y, end - left, 1, action);
                 }
                 Line::Pick(b) => {
@@ -865,9 +864,9 @@ impl<'a> Pixels<'a> {
     }
 
     /// A field's frame at `(x, y)` in cell `(cx, cy)`: its sides down its
-    /// row, its top and bottom through the middle of the rows above and
-    /// below (blank rows of its card), so its words have room round them;
-    /// corners rounded. `None` outside the field's box.
+    /// row, its top and bottom a quarter of a cell out into the rows above
+    /// and below (blank rows of its card), so its words have a little room
+    /// round them; corners rounded. `None` outside the field's box.
     fn field_edge(&self, cx: usize, cy: usize, x: usize, y: usize) -> Option<bool> {
         let (fw, fh) = (self.font.width, self.font.height);
         let c = self.chrome;
@@ -875,18 +874,19 @@ impl<'a> Pixels<'a> {
             cx >= 0 && cy >= 0 && (cx as usize) < c.width && (cy as usize) < c.height && c.cell(cx as usize, cy as usize).is_some_and(|(_, r)| r == Role::Field)
         };
         let (cx, cy) = (cx as isize, cy as isize);
-        let mid = fh / 2;
+        let out = fh / 4;
+        let (top, bottom) = (fh - 1 - out, out);
         let (row, edge) = if field(cx, cy) {
             (cy, false)
-        } else if field(cx, cy + 1) && y >= mid {
-            (cy + 1, y == mid)
-        } else if field(cx, cy - 1) && y <= mid {
-            (cy - 1, y == mid)
+        } else if field(cx, cy + 1) && y >= top {
+            (cy + 1, y == top)
+        } else if field(cx, cy - 1) && y <= bottom {
+            (cy - 1, y == bottom)
         } else {
             return None;
         };
         let side = (!field(cx - 1, row) && x == 0) || (!field(cx + 1, row) && x + 1 == fw);
-        let corner = side && row != cy && y == mid;
+        let corner = side && edge;
         Some(!corner && (side || edge))
     }
 
