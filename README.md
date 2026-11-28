@@ -354,11 +354,16 @@ rows and its characters in a single-line font, a pen for each colour.
 drawland configs/1-bit.js -o venice.png              # a 1-bit PNG (or .pbm)
 drawland configs/terminal-ascii.js -o chicago.svg    # the ASCII map for the plotter
 drawland configs/terminal.js -o -                    # straight to the terminal (or .ans, .txt, .html, .png)
-drawland term                                        # the map in this terminal, the screen styles built in: arrows move, + and - zoom, q quits
+drawland term                                        # the map in this terminal, the screen styles built in: arrows move, + and - zoom, / searches, q quits
 drawland term configs/1-bit.js --address "Rialto, Venezia"   # any screen profile, a bitmap in Braille
 drawland serve configs/1-bit.js --port 8701          # the map in a web page, moved live: drag, wheel, pixel ×1–×8
 drawland serve configs/terminal.js --port 8702       # the same for text cells, side by side
 ```
+
+Moving, a screen has its interface drawn in its own pixels or characters: a
+bar with the style and theme menus, and a column with a search for a place
+(`/`, Nominatim) and the map's place, scale, style and names (`s` style, `t`
+theme, `n` names, `p` the column, `e` edits the style).
 
 | `configs/1-bit.js` (800 × 480) | `configs/terminal.js` (120 × 44 cells) |
 |---|---|

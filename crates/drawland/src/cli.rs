@@ -120,10 +120,11 @@ enum Command {
     },
     /// The map in this terminal, drawn in characters.
     ///
-    /// Arrows (or h j k l) and a drag move, + - and the wheel zoom, s picks
-    /// a style, n turns the names on and off, p opens the panel, e edits the
-    /// style in $EDITOR, q quits. Without a profile, the built-in styles
-    /// (night, day, ascii, 1-bit and 16 colours), written into the cache folder.
+    /// Arrows (or h j k l) and a drag move, + - and the wheel zoom, / searches
+    /// for a place, s picks a style, t a theme, n turns the names on and off,
+    /// p opens the panel, e edits the style in $EDITOR, q quits. Without a
+    /// profile, the built-in styles (night, day, ascii, 1-bit, 1-bit night and
+    /// 16 colours), written into the cache folder.
     Term {
         /// A profile whose output is a screen (`output({ screen: … })`);
         /// the screen styles beside it are in its menu.
