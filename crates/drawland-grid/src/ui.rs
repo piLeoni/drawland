@@ -194,7 +194,9 @@ fn column_width(width: usize) -> usize {
     if width < NARROW {
         width
     } else {
-        (width / 3).clamp(22, 34)
+        // Thirty at least: a card's text is eight cells narrower, and a
+        // place's degrees or `style  edit│reload` need twenty-two of them.
+        (width / 3).clamp(30, 34)
     }
 }
 
@@ -257,6 +259,16 @@ impl Chrome {
             n += 1;
         }
         n
+    }
+
+    /// `text` from `x` up to `end`, its last cell `…` when it is cut short.
+    fn write_cut(&mut self, x: usize, y: usize, text: &str, role: Role, end: usize) -> usize {
+        let room = end.min(self.width).saturating_sub(x);
+        if text.chars().count() <= room || room == 0 {
+            return self.write(x, y, text, role, end);
+        }
+        let cut: String = text.chars().take(room - 1).collect::<String>().trim_end().to_string() + "…";
+        self.write(x, y, &cut, role, end)
     }
 
     fn fill(&mut self, x: usize, y: usize, w: usize, h: usize, role: Role) {
@@ -577,11 +589,11 @@ impl Chrome {
                 }
                 Line::Text(t) => {
                     row(&mut s, y);
-                    s.write(left, y, t, Role::Panel, end);
+                    s.write_cut(left, y, t, Role::Panel, end);
                 }
                 Line::Dim(t) => {
                     row(&mut s, y);
-                    s.write(left, y, t, Role::Dim, end);
+                    s.write_cut(left, y, t, Role::Dim, end);
                 }
                 Line::Key(k, d) => {
                     row(&mut s, y);
@@ -610,7 +622,7 @@ impl Chrome {
                 }
                 Line::Pick(b) => {
                     row(&mut s, y);
-                    s.write(left, y, &b.label, if b.on { Role::On } else { Role::Panel }, end);
+                    s.write_cut(left, y, &b.label, if b.on { Role::On } else { Role::Panel }, end);
                     s.zone(left, y, end - left, 1, &b.action);
                 }
                 Line::Blank => row(&mut s, y),
