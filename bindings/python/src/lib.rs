@@ -381,7 +381,7 @@ impl Map {
 
 /// Draw a profile at a place.
 #[pyfunction]
-#[pyo3(signature = (profile = None, *, script = None, typescript = false, dir = None, lat = None, lng = None, address = None, cache = PathBuf::from("cache"), offline = false, refresh = false, progress = false))]
+#[pyo3(signature = (profile = None, *, script = None, typescript = false, dir = None, lat = None, lng = None, address = None, cache = None, offline = false, refresh = false, progress = false))]
 #[allow(clippy::too_many_arguments)]
 fn draw(
     py: Python<'_>,
@@ -392,7 +392,7 @@ fn draw(
     lat: Option<f64>,
     lng: Option<f64>,
     address: Option<String>,
-    cache: PathBuf,
+    cache: Option<PathBuf>,
     offline: bool,
     refresh: bool,
     progress: bool,
@@ -400,7 +400,7 @@ fn draw(
     let at = place(lat, lng, address)?;
     let p = profile_of(profile, script, typescript, dir)?;
     let map = py.detach(move || {
-        let drawer = Drawer::new(Settings { cache, offline, refresh });
+        let drawer = Drawer::new(Settings { cache: cache.unwrap_or_else(drawland::default_cache), offline, refresh });
         if progress {
             let term = Term::new();
             let r = drawer.draw(&p, &at, &term);
@@ -415,7 +415,7 @@ fn draw(
 
 /// The graph a profile builds, as JSON text: no map data is downloaded.
 #[pyfunction]
-#[pyo3(signature = (profile = None, *, script = None, typescript = false, dir = None, lat = None, lng = None, cache = PathBuf::from("cache")))]
+#[pyo3(signature = (profile = None, *, script = None, typescript = false, dir = None, lat = None, lng = None, cache = None))]
 #[allow(clippy::too_many_arguments)]
 fn graph(
     py: Python<'_>,
@@ -425,12 +425,12 @@ fn graph(
     dir: Option<PathBuf>,
     lat: Option<f64>,
     lng: Option<f64>,
-    cache: PathBuf,
+    cache: Option<PathBuf>,
 ) -> PyResult<String> {
     let at = place(lat, lng, None)?;
     let p = profile_of(profile, script, typescript, dir)?;
     py.detach(move || {
-        let drawer = Drawer::new(Settings { cache, offline: true, refresh: false });
+        let drawer = Drawer::new(Settings { cache: cache.unwrap_or_else(drawland::default_cache), offline: true, refresh: false });
         drawer.graph(&p, &at, &()).map(|g| g.to_json().to_string())
     })
     .map_err(err)

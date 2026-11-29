@@ -80,8 +80,25 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { cache: PathBuf::from("cache"), offline: false, refresh: false }
+        Settings { cache: default_cache(), offline: false, refresh: false }
     }
+}
+
+/// The cache when none is named: the system's place for one, so a map drawn
+/// from any folder leaves no `cache` folder behind it: `~/Library/Caches/drawland`
+/// on macOS, `$XDG_CACHE_HOME/drawland` (`~/.cache/drawland`) elsewhere on
+/// unix, `%LOCALAPPDATA%\drawland\cache` on Windows; `cache` in the current
+/// folder when none of these is set.
+pub fn default_cache() -> PathBuf {
+    let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let found = if cfg!(windows) {
+        env("LOCALAPPDATA").map(|d| d.join("drawland").join("cache"))
+    } else if cfg!(target_os = "macos") {
+        env("HOME").map(|h| h.join("Library").join("Caches").join("drawland"))
+    } else {
+        env("XDG_CACHE_HOME").or_else(|| env("HOME").map(|h| h.join(".cache"))).map(|d| d.join("drawland"))
+    };
+    found.unwrap_or_else(|| PathBuf::from("cache"))
 }
 
 /// What to draw: a script and the folder it reads beside it (its datasets,

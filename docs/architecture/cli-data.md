@@ -10,7 +10,7 @@ The `drawland` crate (`crates/drawland`) is the host in this repository: geocodi
 
 - Profile: `.js` (evaluate script) or `.json` (saved graph)
 - Place: `--address` (Nominatim) or `--lat` / `--lng`
-- `--cache` (default `cache/`), `--offline`, `--refresh`
+- `--cache` (default `drawland::default_cache()`: `~/Library/Caches/drawland` on macOS, `$XDG_CACHE_HOME` or `~/.cache/drawland` on Linux, `%LOCALAPPDATA%\drawland\cache` on Windows, so no folder is left where it is run; the same default in Python and Node), `--offline`, `--refresh`
 - `--dump-graph` — print JSON and exit
 - SVG export: `--decimals <0..6>`, `--per-layer`, `--slices <whole|slices|both>` (`sheets::export_svg_files`)
 - Sheets (`sheets.rs`): `output.slices` cuts the card into `columns × rows` sheets, each inset by `padding` on the card's outside edges and by `gutter / 2` on each side of every cut. With `slices.overlap`, the sheets stay one size and each runs `overlap` mm over its neighbour, n sheets of `(size + (n−1)·overlap) / n`, so neighbours carry the same strip of drawing. That lets a poster be printed in tiles: with no gutter the drawing runs to every cut, so with `overlap` at least twice the printer's unprintable edge, that edge trimmed off one sheet and laid on the next, the drawing runs on without a gap. The whole SVG crops once to the union of the sheets' inner rectangles (`Layout::overlaps`), so the shared strips are not drawn twice; each sheet's SVG has its own full copy.
@@ -78,7 +78,7 @@ Fetch: `crates/drawland/src/fonts.rs` (`fetch_google`). Core: `google_fonts.rs`,
 
 ## Cache layout
 
-Default `cache/overpass/` for Overpass bodies; geocoding under cache root.
+`<cache>/overpass/` for Overpass bodies; geocoding under the cache's root.
 
 ## No I/O in core
 

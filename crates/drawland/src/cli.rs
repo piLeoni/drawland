@@ -63,8 +63,10 @@ struct Draw {
     #[arg(long, value_enum, default_value_t = SlicesArg::Both)]
     slices: SlicesArg,
     /// Response cache: Overpass replies and Nominatim lookups.
-    #[arg(long, default_value = "cache")]
-    cache: PathBuf,
+    /// Where downloads are kept (default: the system's cache folder,
+    /// `~/Library/Caches/drawland` on macOS, `~/.cache/drawland` on Linux).
+    #[arg(long)]
+    cache: Option<PathBuf>,
     /// Use only cached responses; never touch the network for OSM data.
     #[arg(long)]
     offline: bool,
@@ -113,8 +115,9 @@ enum Command {
         lat: Option<f64>,
         #[arg(long, requires = "lat", allow_hyphen_values = true)]
         lng: Option<f64>,
-        #[arg(long, default_value = "cache")]
-        cache: PathBuf,
+        /// Where downloads are kept (default: the system's cache folder).
+        #[arg(long)]
+        cache: Option<PathBuf>,
         #[arg(long)]
         offline: bool,
     },
@@ -136,8 +139,9 @@ enum Command {
         lat: Option<f64>,
         #[arg(long, requires = "lat", allow_hyphen_values = true)]
         lng: Option<f64>,
-        #[arg(long, default_value = "cache")]
-        cache: PathBuf,
+        /// Where downloads are kept (default: the system's cache folder).
+        #[arg(long)]
+        cache: Option<PathBuf>,
         #[arg(long)]
         offline: bool,
     },
@@ -173,6 +177,7 @@ where
     };
     match cli.command {
         Some(Command::Term { profile, address, lat, lng, cache, offline }) => {
+            let cache = cache.unwrap_or_else(crate::default_cache);
             let profile = match profile {
                 Some(p) => p,
                 None => match crate::tty::built_in(&cache) {
@@ -187,12 +192,14 @@ where
             return done(crate::tty::run(&drawer, &profile, &Place { address, lat, lng }), &profile);
         }
         Some(Command::Serve { profile, port, address, lat, lng, cache, offline }) => {
+            let cache = cache.unwrap_or_else(crate::default_cache);
             let drawer = Drawer::new(Settings { cache, offline, refresh: false });
             return done(crate::serve::run(&drawer, &profile, &Place { address, lat, lng }, port), &profile);
         }
         None => {}
     }
     let Draw { profile, dump_graph, address, lat, lng, out, decimals, per_layer, slices, cache, offline, refresh } = cli.draw;
+    let cache = cache.unwrap_or_else(crate::default_cache);
     let Some(profile) = profile else {
         let _ = Cli::command().print_help();
         return 0;

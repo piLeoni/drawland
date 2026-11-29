@@ -133,7 +133,7 @@ With no profile it draws the postcard, an example built in
 | `--per-layer` | Also one SVG per top-level layer (a file per pen) |
 | `--slices` | For a card cut into sheets: `whole`, `slices` or `both` (default) |
 | `--decimals` | Coordinate decimals in the SVG, 0 to 6 |
-| `--cache` | Overpass / Nominatim response cache (default `cache/`; Overpass replies reused by any map they cover) |
+| `--cache` | Overpass / Nominatim response cache (default: the system's cache folder, `~/Library/Caches/drawland` on macOS, `~/.cache/drawland` on Linux; Overpass replies reused by any map they cover) |
 | `--offline` | Use cached responses only |
 | `--refresh` | Fetch again even when cached |
 

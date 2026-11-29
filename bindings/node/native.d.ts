@@ -71,7 +71,7 @@ export interface DrawOptions {
   lng?: number
   /** Looked up with Nominatim; instead of `lat`/`lng`. */
   address?: string
-  /** The response cache (default `cache`). */
+  /** The response cache (default: the system's cache folder, `~/Library/Caches/drawland` on macOS, `~/.cache/drawland` on Linux). */
   cache?: string
   offline?: boolean
   refresh?: boolean

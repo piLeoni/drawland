@@ -70,7 +70,7 @@ def draw(
     lat: float | None = None,
     lng: float | None = None,
     address: str | None = None,
-    cache: str | PathLike[str] = "cache",
+    cache: str | PathLike[str] | None = None,
     offline: bool = False,
     refresh: bool = False,
     progress: bool = False,
@@ -83,6 +83,6 @@ def graph(
     dir: str | PathLike[str] | None = None,
     lat: float | None = None,
     lng: float | None = None,
-    cache: str | PathLike[str] = "cache",
+    cache: str | PathLike[str] | None = None,
 ) -> dict[str, Any]: ...
 def cli(argv: Sequence[str]) -> int: ...

@@ -82,7 +82,7 @@ fn place(o: &DrawOptions) -> std::result::Result<Place, String> {
 
 fn settings(o: &DrawOptions, offline: bool) -> Settings {
     Settings {
-        cache: PathBuf::from(o.cache.as_deref().unwrap_or("cache")),
+        cache: o.cache.as_deref().map(PathBuf::from).unwrap_or_else(drawland::default_cache),
         offline: offline || o.offline.unwrap_or(false),
         refresh: o.refresh.unwrap_or(false),
     }

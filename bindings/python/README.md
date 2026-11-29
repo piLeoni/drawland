@@ -66,7 +66,7 @@ drawland.draw(g).save("lake.svg")
 
 | | |
 |---|---|
-| `draw(profile=None, *, script, typescript, dir, lat, lng, address, cache="cache", offline, refresh, progress)` | Draw a file (`.js`, `.ts`, `.json`), a `Graph`, a script's text, or the postcard; a `Map` |
+| `draw(profile=None, *, script, typescript, dir, lat, lng, address, cache=None, offline, refresh, progress)` | Draw a file (`.js`, `.ts`, `.json`), a `Graph`, a script's text, or the postcard; a `Map` |
 | `graph(profile=None, *, …)` | The graph a profile builds, as a dict; nothing downloaded |
 | `Graph(*, lat, lng, dir)` | A graph built in Python; `.to_dict()` for the graph |
 | `Map.svg`, `.title`, `.groups`, `.slices` | The whole SVG; the title; `(id, strokes)` per pen; `{name: svg}` per sheet |
