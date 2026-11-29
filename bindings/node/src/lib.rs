@@ -27,7 +27,7 @@ pub struct DrawOptions {
     pub lng: Option<f64>,
     /// Looked up with Nominatim; instead of `lat`/`lng`.
     pub address: Option<String>,
-    /// The response cache (default `cache`).
+    /// The response cache (default: the system's cache folder, `~/Library/Caches/drawland` on macOS, `~/.cache/drawland` on Linux).
     pub cache: Option<String>,
     pub offline: Option<bool>,
     pub refresh: Option<bool>,

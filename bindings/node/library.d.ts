@@ -23,6 +23,14 @@ declare class Lines {
 /** A length: a number of millimetres, or a string with a unit (`"0.5mm"`, `"6in"`, `"2cm"`). */
 type Length = number | `${number}mm` | `${number}cm` | `${number}in` | `${number}m`
 
+/**
+ * A screen length: a number of the screen's units, or written in them,
+ * `"3px"` on a bitmap (pixels), `"2ch"` on text (characters; a row is two
+ * characters tall). The other screen's unit, or paper's (`"0.5mm"`), is an
+ * error: the unit says which medium the style is for.
+ */
+type ScreenLength = number | `${number}px` | `${number}ch`
+
 /** One value or several, or `true` for any value and `false` for none. */
 type TagValue = string | string[] | boolean
 
@@ -65,8 +73,12 @@ interface FillBase {
   overflow?: Length
   /** A fading edge this wide: lines break into shorter pieces and marks thin out before the border. */
   fray?: Length
-  /** `"global"` (default): one lattice for the whole page, so neighbouring areas meet without a seam and a moved card keeps its marks. `"local"`: each shape on its own. */
-  anchor?: "global" | "local"
+  /**
+   * `"global"` (default): one lattice for the whole page, so neighbouring areas meet without a seam and a moved card keeps its marks. `"local"`: each shape on its own.
+   * `"ground"`: the pattern fixed to the world, one texture over it, turned with the bearing: the same place shows the same marks (the same clouds over the same bay), a card moved a little shows their neighbours, continuing, and elsewhere shows others. Its size on the paper stays as given.
+   * @example fills.fill({ in: page.frame, pattern: "clouds", spacing: "5mm", seed: 4, anchor: "ground" })
+   */
+  anchor?: "global" | "local" | "ground"
   /** Move the lattice, across and down. */
   shift?: [Length, Length]
   /** Screen-style flat colour under the hatch (SVG fill, not pen ink). */
@@ -571,8 +583,12 @@ interface OutputOptions {
    * +lon_0={lng}"` is a globe: the near side of the Earth, cut at its rim.
    */
   projection?: "webmercator" | "utm" | `+proj=${string}`
-  /** Blank margin inside the paper's edge (and round every sheet when cut): one length, or across and down. */
-  padding?: Length | [Length, Length]
+  /**
+   * Blank margin inside the paper's edge (and round every sheet when cut):
+   * one length, or across and down. On a screen, its pixels or characters
+   * (`"8px"`, `"2ch"`; a row is `2ch`).
+   */
+  padding?: Length | ScreenLength | [Length | ScreenLength, Length | ScreenLength]
   /**
    * The output cut into sheets. `padding` is the margin round the card's
    * outside edge only; `gutter` is the gap between two sheets' drawings, half
@@ -584,8 +600,19 @@ interface OutputOptions {
    * runs to every cut, so at twice the printer's unprintable edge or more,
    * that blank edge trimmed off one sheet and laid on the next, the drawing
    * runs on with no gap.
+   *
+   * A screen is cut the same way, into pieces written beside the whole
+   * (`map-r1c1.png`…), its lengths in pixels or characters: a map three
+   * strips of a thermal printer's 384-pixel roll wide is `screen: { kind:
+   * "bitmap", width: 1152, height: 800 }, slices: { columns: 3 }`. Each
+   * piece's edges fall on whole pixels or cells.
    */
-  slices?: { columns?: number; rows?: number; gutter?: Length | [Length, Length]; overlap?: Length | [Length, Length] }
+  slices?: {
+    columns?: number
+    rows?: number
+    gutter?: Length | ScreenLength | [Length | ScreenLength, Length | ScreenLength]
+    overlap?: Length | ScreenLength | [Length | ScreenLength, Length | ScreenLength]
+  }
   /**
    * Bend the ground before drawing, in order. `fisheye`, `twirl` and `wave`
    * keep the paper's edge; a `remap` may move it (the paper clips the rest).
@@ -603,8 +630,8 @@ interface OutputOptions {
    * pixels or characters are then the output's unit in place of the mm: every
    * length (a buffer, an offset, `page.width`) counts them, and `scale` is
    * the ground one spans (`"3m"`). A character is one unit across and two
-   * down, a row being as tall as two characters are wide. Leave out `width`,
-   * `height`, `padding` and `slices`. A screen is covered
+   * down, a row being as tall as two characters are wide. Leave out `width`
+   * and `height`; `padding` and `slices` count the screen's units. A screen is covered
    * by `paint` entries, not `draw` ones; the command line writes it as
    * `.png`/`.pbm` or `.txt`/`.ans`/`.html`.
    */
@@ -614,13 +641,33 @@ interface OutputOptions {
 /** The screen an output is painted on. */
 interface Screen {
   kind: "bitmap" | "text"
-  /** Pixels across (bitmap) or columns (text). */
-  width: number
+  /** Pixels across (bitmap, `800` or `"800px"`) or columns (text, `120` or `"120ch"`). */
+  width: ScreenLength
   /** Pixels down (bitmap) or rows (text). */
-  height: number
+  height: ScreenLength
   /** White ink on black (an OLED): the bitmap's pixels flipped as it is written. */
   invert?: boolean
+  /**
+   * A bitmap in colours: 2 to 16 of them, the paper first and the ink
+   * second (`"black"` lays the second, `"white"` the paper); every pixel is
+   * one of them, an `ink` the nearest. Written as an indexed PNG.
+   *
+   *   palette: ["#000000", "#55ffff", "#ff55ff", "#ffffff"]
+   */
+  palette?: Color[]
+  /**
+   * Whether a page's theme recolours the screen, as it does a drawing's
+   * default ink (default `true`): on draw.land a 1-bit bitmap in the
+   * theme's two colours, its white the lighter and its black the darker,
+   * text tinted to it with its lightness kept, so a day stays light and a
+   * night dark on any theme. `false` keeps the style's own colours on
+   * every theme; a `palette` always does.
+   */
+  themed?: boolean
 }
+
+/** A bitmap's ink: `"black"` (default), `"white"` (the paper, to cut out of black), or with a `palette` any colour, its nearest. */
+type BitmapInk = "black" | "white" | Color
 
 /** A colour: `#rgb`, `#rrggbb`, or a terminal name (`black`, `red`, `blue`, `brightcyan`, `gray`…). */
 type Color = string
@@ -666,7 +713,7 @@ type Styled<T> = T | Expression
 /** The patterns a screen area is filled with, 8 × 8 pixels each (on text, in Braille dots). */
 type ScreenPattern =
   | "solid" | "dots" | "sparse" | "grid" | "lines" | "columns" | "hatch" | "backhatch" | "cross" | "checker"
-  | "bricks" | "waves" | "stipple" | "diamonds"
+  | "bricks" | "waves" | "stipple" | "diamonds" | "trees" | "marsh"
 
 /** How a screen area is covered: one of `pattern`, `tone`, `chars`, `blocks`, and/or a `background`. */
 interface FillPaint {
@@ -682,20 +729,20 @@ interface FillPaint {
   color?: Styled<Color>
   /** Text: the cells' colour under the characters. */
   background?: Styled<Color>
-  /** Bitmap: the ink the pattern is laid in, `"black"` (default) or `"white"`. */
-  ink?: Styled<"black" | "white">
+  /** Bitmap: the ink the pattern is laid in, `"black"` (default) or `"white"`, or a palette's colour. */
+  ink?: Styled<BitmapInk>
   /** Default `true`: the pattern's gaps are cleared. `false`: what lies under shows through them. */
   opaque?: Styled<boolean>
 }
 
 /** How lines are drawn on a screen, with no anti-aliasing. */
 interface LinePaint {
-  /** Bitmap: pixels across. Default 1. */
-  width?: Styled<number>
+  /** Bitmap: pixels across (`3` or `"3px"`). Default 1. */
+  width?: Styled<ScreenLength>
   /** Bitmap: pixels on, pixels off. */
-  dash?: Styled<[number, number]>
-  /** Bitmap: `"black"` (default) or `"white"`. */
-  ink?: Styled<"black" | "white">
+  dash?: Styled<[ScreenLength, ScreenLength]>
+  /** Bitmap: `"black"` (default) or `"white"`, or a palette's colour. */
+  ink?: Styled<BitmapInk>
   /**
    * Text: Braille dots (default, the finest), box drawing joined where lines
    * meet (`"box"`, `"heavy"`, `"double"`, `"round"`: a slanted stretch is
@@ -717,13 +764,13 @@ interface TextPaint {
   /** Bitmap: a pixel font (Spleen). Default `"spleen-6x12"`. */
   font?: Styled<"spleen-5x8" | "spleen-6x12" | "spleen-8x16" | "spleen-12x24">
   /** A mark at a place's point, its name beside it: a character on text (`"•"`), a dot so many pixels across on a bitmap (`4`). */
-  marker?: Styled<string | number>
+  marker?: Styled<string | ScreenLength>
   /** Pixels or cells between two labels of the same name. Default 60. */
-  spacing?: Styled<number>
+  spacing?: Styled<ScreenLength>
   /** Clear pixels or cells kept between this layer's names and any other's. Default 1. */
-  padding?: Styled<number>
-  /** Bitmap: `"black"` (default) or `"white"`. */
-  ink?: Styled<"black" | "white">
+  padding?: Styled<ScreenLength>
+  /** Bitmap: `"black"` (default) or `"white"`, or a palette's colour. */
+  ink?: Styled<BitmapInk>
   color?: Styled<Color>
   background?: Styled<Color>
 }
@@ -736,7 +783,7 @@ interface PaintBase {
    * pixels or cells: one for both ways, or `[across, down]`. On a bitmap the
    * halo is the other ink (white round black).
    */
-  halo?: number | [number, number]
+  halo?: ScreenLength | [ScreenLength, ScreenLength]
   /** Shown from this zoom on (Mapbox's `minzoom`). */
   minzoom?: number
   /** Shown below this zoom (Mapbox's `maxzoom`). */
