@@ -9,7 +9,7 @@ use drawland_core::paint::ScreenKind;
 
 pub const REPO: &str = "https://github.com/piLeoni/drawland";
 pub const DOCS: &str = "https://draw.land/docs";
-pub const EDITOR: &str = "https://draw.land/draw";
+pub const EDITOR: &str = "https://draw.land/studio";
 pub const SITE: &str = "https://draw.land/";
 
 /// The places a screen's search shows.
