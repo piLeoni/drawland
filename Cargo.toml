@@ -16,12 +16,12 @@ drawland-grid = { path = "crates/drawland-grid", version = "0.5.0" }
 drawland-ts = { path = "crates/drawland-ts", version = "0.5.0" }
 drawland-script = { path = "crates/drawland-script", version = "0.5.0" }
 drawland = { path = "crates/drawland", version = "0.5.0" }
-penfill = { path = "../penfill", version = "0.4.1", default-features = false }
+penfill = { path = "../penfill", version = "0.4.2", default-features = false }
 # Pen-and-ink terrain drawing: its own engine, its own expression trees.
-burin-map-core = { path = "../burin-map/crates/burin-map-core", version = "0.1.0" }
+burin-map-core = { path = "../burin-map/crates/burin-map-core", version = "0.1.1" }
 # burin's JavaScript layer, mounted into draw.land's own interpreter so a
 # burin document runs as a first-class builder here.
-burin-map-script = { path = "../burin-map/crates/burin-map-script", version = "0.1.0" }
+burin-map-script = { path = "../burin-map/crates/burin-map-script", version = "0.1.1" }
 # Reads tiles only; the CLI turns `fetch` on, the page downloads them itself.
 terramask = { path = "../terramask/crates/terramask", version = "0.2.0", default-features = false }
 # Corridor de-overlap of vector strokes, for compose.deoverlap.
