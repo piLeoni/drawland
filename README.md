@@ -10,12 +10,13 @@ or any plotter, a laser or a cutter. How it looks is a short JavaScript
 
 ![City Grain: San Francisco's Marina, drawn by draw.land](https://raw.githubusercontent.com/piLeoni/drawland/main/docs/gallery/city-grain.webp)
 
-## Two ways to use it
+## Three ways to use it
 
 | | |
 |---|---|
 | **Online, nothing to install** | [**draw.land**](https://draw.land): place a card on a map, pick one of the styles, edit its profile with autocomplete, download SVG, PNG, DXF or G-code, whole, per sheet or per pen. The [documentation](https://draw.land/docs) (gallery, tutorial, concepts, every pattern, the full reference) lives there too. |
 | **From code** | This repository, open source (MIT): the same engine as a command line, and a library you call from **JavaScript or TypeScript**, **Python**, **Node** or **Rust**. Write the style as a profile script, or build it in your own language. |
+| **From your agent** | draw.land is an MCP server at `https://draw.land/mcp`. Add it to Claude Code, Cursor, Claude Desktop or any MCP harness and ask for a map: the agent reads the library, writes a style, checks it, and gives you a link that opens it on draw.land, drawn. [Below](#agents-mcp). |
 
 ```bash
 cargo install drawland-cli      # the drawland command
@@ -204,8 +205,8 @@ g.draw({ id: 'water', from: g.fills.fill({ in: water, pattern: 'waves', spacing:
 
 ```toml
 [dependencies]
-drawland = "0.4"         # draws: the library, the downloads, the engine
-drawland-graph = "0.4"   # builds a graph, nothing else
+drawland = "0.5"         # draws: the library, the downloads, the engine
+drawland-graph = "0.5"   # builds a graph, nothing else
 ```
 
 ```rust
@@ -226,6 +227,35 @@ map.save("lake.svg".as_ref(), Default::default())?;
 A profile file draws the same way: `Profile::read("city-grain.js".as_ref())?`.
 `drawland-core` alone draws a graph from bytes you fetched yourself, with no I/O.
 [crates/drawland-graph](https://github.com/piLeoni/drawland/tree/main/crates/drawland-graph) · [docs](https://draw.land/docs#dev-rust)
+
+### Agents (MCP)
+
+draw.land is a remote MCP server: no key, no account, nothing to install.
+
+```bash
+claude mcp add --transport http drawland https://draw.land/mcp     # Claude Code
+```
+
+```jsonc
+// Cursor: .cursor/mcp.json
+{ "mcpServers": { "drawland": { "url": "https://draw.land/mcp" } } }
+// VS Code: .vscode/mcp.json
+{ "servers": { "drawland": { "type": "http", "url": "https://draw.land/mcp" } } }
+```
+
+In Claude Desktop or claude.ai, add it as a custom connector with the same URL.
+Then ask: *"Draw the Mission in San Francisco for a 6 × 4 inch card: buildings
+hatched, parks dotted, the main streets named."*
+
+| Tool | Does |
+|---|---|
+| `drawland_guide` | How a style is written, and every function, pattern and example by name |
+| `drawland_docs` | One name's declaration from `drawland.d.ts` with the option types it takes, a pattern's options, an example script, or a search |
+| `drawland_check` | Runs the style in the sandboxed interpreter (no map data fetched) and reports the first error with its line, or what it draws |
+| `drawland_share` | Checks the style and returns a `draw.land/studio` link that opens it, drawn |
+
+The server draws nothing itself: the map is drawn by the browser that opens
+the link. [docs](https://draw.land/docs#dev-agents)
 
 ## Gallery
 
