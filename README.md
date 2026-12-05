@@ -233,7 +233,7 @@ A profile file draws the same way: `Profile::read("city-grain.js".as_ref())?`.
 draw.land is a remote MCP server: no key, no account, nothing to install.
 
 ```bash
-claude mcp add --transport http drawland https://draw.land/mcp     # Claude Code
+claude mcp add --scope user --transport http drawland https://draw.land/mcp   # Claude Code, every project
 ```
 
 ```jsonc
