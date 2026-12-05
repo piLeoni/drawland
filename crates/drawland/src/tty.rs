@@ -264,6 +264,8 @@ pub fn run(drawer: &Drawer, path: &Path, place: &Place) -> Result<(), String> {
         // globe is on its way (the sea past the scene's edge runs), else
         // waiting for them.
         let (mut across, mut down, mut zoom) = (0.0f64, 0.0f64, 0.0f64);
+        // The wheel's notches this frame (up in, down out).
+        let mut notches = 0i32;
         let mut again = false;
         for event in term.events_within(if asked.is_some() { 100 } else { -1 }) {
             use terminal::Event::*;
@@ -336,7 +338,7 @@ pub fn run(drawer: &Drawer, path: &Path, place: &Place) -> Result<(), String> {
                 // Over the column the wheel scrolls it; over the map, zooms.
                 Wheel(n, x) if ui.column && x as usize >= laid.free => action = Some(format!("scroll:{}", -n * 3)),
                 // Up zooms in, as a web map does.
-                Wheel(n, _) => zoom += n as f64 * 0.5,
+                Wheel(n, _) => notches += n,
             }
             let Some(action) = action else { continue };
             if ui.act(&action) {
@@ -394,6 +396,10 @@ pub fn run(drawer: &Drawer, path: &Path, place: &Place) -> Result<(), String> {
                 (lng, lat) = (((x + 540.0) % 360.0) - 180.0, y.clamp(-85.0, 85.0));
             }
         }
+        // A notch a level (a quarter doubling, as the web page's screens),
+        // at most two a frame: a flick of the wheel, or a trackpad's run of
+        // them, steps in, not off to space.
+        zoom += (notches.clamp(-2, 2)) as f64 * 0.25;
         if zoom != 0.0 {
             let s = drawn.grammar.output.scale.0 * 2f64.powf(-zoom);
             // From ten centimetres a unit to the whole globe on the screen.
