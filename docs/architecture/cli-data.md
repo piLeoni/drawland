@@ -47,7 +47,7 @@ HTTP: `crates/drawland/src/http.rs`. Policy constants (endpoints, timeouts) live
 `tiles.rs` — terramask integration:
 
 - Source: `TILES` URL (OpenFreeMap planet).
-- Tile set from output bounds + zoom; building layers may force deeper zoom (`MAX_BUILDING_TILES` vs `MAX_FEATURE_TILES`).
+- Tile set from output bounds + zoom; building layers may force deeper zoom (`MAX_BUILDING_TILES` vs `MAX_FEATURE_TILES`). A `tileZoom` set by hand passes those caps but not `MAX_SET_TILES` (4096): a continent at zoom 14 is millions of tiles, which the web page died listing. Past it the zoom steps out all the same and `note` says what was asked and what is read; the count is estimated from the bounds' box (`about`) before any list is made, so millions are never listed to be counted.
 - Features tagged with `tiles:layer` (`LAYER_TAG`).
 - Ocean fetch may be skipped inland when Overpass shows no coastline (`filter_selectors`).
 

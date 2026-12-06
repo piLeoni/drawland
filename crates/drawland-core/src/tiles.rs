@@ -35,6 +35,13 @@ const PAD: f64 = 0.05;
 const MAX_FEATURE_TILES: usize = 64;
 const MAX_BUILDING_TILES: usize = 1024;
 
+/// A `tileZoom` set by hand reads past the caps above: whoever sets it knows
+/// what they ask for. Not past this, though: a continent at zoom 14 is
+/// millions of tiles, which no host can list, let alone download, and the
+/// page died trying. Past it the zoom steps out all the same, and
+/// [`Tiles::note`] says so.
+const MAX_SET_TILES: usize = 4096;
+
 /// Whether a selector asks for buildings specifically: only those pay for the
 /// deeper zoom, since the shallower layers (roads, water, landcover) read as
 /// well from fewer tiles.
@@ -156,14 +163,42 @@ impl Tiles {
 
     /// The tile zoom, no deeper than `max_zoom` (the tile source's).
     pub fn zoom(&self, max_zoom: u8) -> u8 {
-        if let Some(z) = self.zoom {
-            return z.min(max_zoom);
-        }
-        let mut z = max_zoom;
-        while z > 0 && self.tiles_at(z).len() > self.max_tiles {
+        let (mut z, cap) = match self.zoom {
+            Some(z) => (z.min(max_zoom), MAX_SET_TILES),
+            None => (max_zoom, self.max_tiles),
+        };
+        while z > 0 && self.more_than(z, cap) {
             z -= 1;
         }
         z
+    }
+
+    /// About how many tiles at `z`: those of the bounds' box, worked out
+    /// without listing them (the selection is at least half its box).
+    fn about(&self, z: u8) -> f64 {
+        let n = (1u64 << z) as f64;
+        let [west, south, east, north] = self.bounds;
+        let y = |lat: f64| {
+            let r = lat.clamp(-85.0511, 85.0511).to_radians();
+            (1.0 - (r.tan() + 1.0 / r.cos()).ln() / std::f64::consts::PI) / 2.0 * n
+        };
+        let wide = ((east - west).abs() / 360.0 * n).floor() + 1.0;
+        let tall = (y(south) - y(north)).abs().floor() + 1.0;
+        wide * tall
+    }
+
+    /// Whether `z` has more than `cap` tiles, without listing millions to count them.
+    fn more_than(&self, z: u8, cap: usize) -> bool {
+        self.about(z) > 16.0 * cap as f64 || self.tiles_at(z).len() > cap
+    }
+
+    /// How many tiles `z` has, for a note: counted, or `about N` when listing them is out of the question.
+    fn count(&self, z: u8) -> String {
+        if self.more_than(z, 100_000) {
+            format!("about {:.0}", self.about(z))
+        } else {
+            self.tiles_at(z).len().to_string()
+        }
     }
 
     /// The tiles to download, for a source whose deepest zoom is `max_zoom`.
@@ -185,12 +220,18 @@ impl Tiles {
         let mut warn = false;
         if z < max_zoom && self.zoom.is_none() {
             warn = true;
-            let deepest = self.tiles_at(max_zoom).len();
+            let deepest = self.count(max_zoom);
             text += &format!(" — zoom {max_zoom} would be {deepest}, past the {} allowed", self.max_tiles);
             if z <= 12 && self.buildings {
                 text += "; there are no buildings below zoom 13";
             }
             text += &format!(". Set output({{ tileZoom: {max_zoom} }}) to read it anyway");
+        } else if let Some(asked) = self.zoom.map(|a| a.min(max_zoom)).filter(|&a| a > z) {
+            warn = true;
+            text += &format!(
+                " — tileZoom {asked} would be {} tiles, past the {MAX_SET_TILES} a drawing can read: zoom {z} is read instead",
+                self.count(asked)
+            );
         } else if let Some(asked) = self.zoom.filter(|&a| a > max_zoom) {
             warn = true;
             text += &format!(" — tileZoom {asked} is deeper than the source's {max_zoom}");
@@ -341,6 +382,24 @@ mod tests {
         assert_eq!(with.zoom(14), 14);
         assert!(without.zoom(14) < 14);
         assert!(Tiles::new(&small, &["forrest".into()], None).is_err());
+    }
+
+    #[test]
+    fn a_zoom_set_by_hand_stops_short_of_millions_of_tiles() {
+        // North America at zoom 14: the page died listing them.
+        let continent = polygon![(x: -150.0, y: 10.0), (x: -55.0, y: 10.0), (x: -55.0, y: 65.0), (x: -150.0, y: 65.0)];
+        let mut t = Tiles::new(&continent, &["roads".into()], None).unwrap();
+        t.set_zoom(Some(14));
+        let z = t.zoom(14);
+        assert!(z < 14 && t.tiles(14).len() <= MAX_SET_TILES);
+        let (note, warn) = t.note(14);
+        assert!(warn && note.contains("tileZoom 14 would be about"), "{note}");
+        // A city at zoom 14 by hand, past the automatic cap, is read as asked.
+        let city = polygon![(x: -122.6, y: 37.6), (x: -122.2, y: 37.6), (x: -122.2, y: 37.9), (x: -122.6, y: 37.9)];
+        let mut t = Tiles::new(&city, &["roads".into()], None).unwrap();
+        t.set_zoom(Some(14));
+        assert_eq!(t.zoom(14), 14);
+        assert!(t.tiles(14).len() > MAX_FEATURE_TILES);
     }
 
     /// The 50 km strip over Milan, turned 34°.

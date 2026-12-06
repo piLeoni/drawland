@@ -38,6 +38,16 @@ impl Frame {
         Frame { output, projector, warp: spec.warp.clone() }
     }
 
+    /// This frame put somewhere else: the same page, projection and warps,
+    /// centred on `(lon, lat)` at `scale` (the denominator) and `bearing`.
+    /// What a host needs while an output is dragged: the ground under the
+    /// page at every step, without running the script again.
+    pub fn placed(&self, center: (f64, f64), scale: f64, bearing: f64) -> Frame {
+        let output = Output { center, scale, bearing, ..self.output.clone() };
+        let projector = Projector::new(&output);
+        Frame { output, projector, warp: self.warp.clone() }
+    }
+
     /// The warps after the projection.
     pub fn warp(&self) -> &Warps {
         &self.warp
@@ -207,5 +217,15 @@ mod tests {
         assert!(((b.north - b.south) - 157.5 / 111.1).abs() < 0.05, "{b:?}");
         let (_, y_north) = f.to_page(-70.54, b.north);
         assert!(y_north.abs() < 1e-3, "the north edge is the top of the page: {y_north}");
+    }
+    #[test]
+    fn a_frame_placed_elsewhere_is_the_frame_made_there() {
+        let here = spec(r#"{ "width": "200mm", "height": "100mm", "scale": 25000, "bearing": 30, "warp": { "fisheye": 0.5 } }"#);
+        let there = spec(r#"{ "width": "200mm", "height": "100mm", "scale": 60000000, "bearing": 10, "warp": { "fisheye": 0.5 } }"#);
+        let a = Frame::new(&here, (9.19, 45.46)).placed((-102.2, 42.3), 60_000_000.0, 10.0);
+        let b = Frame::new(&there, (-102.2, 42.3));
+        assert_eq!(a.output, b.output);
+        let (p, q) = (a.to_world(10.0, 20.0).unwrap(), b.to_world(10.0, 20.0).unwrap());
+        assert!((p.0 - q.0).abs() < 1e-12 && (p.1 - q.1).abs() < 1e-12);
     }
 }

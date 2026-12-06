@@ -620,6 +620,9 @@ interface OutputOptions {
   /**
    * The vector tiles' zoom, up to 14: deeper holds every building (none below
    * 13), shallower downloads fewer tiles. Unset, the deepest under the cap.
+   * Set, it is read past that cap, but not past 4096 tiles (a continent at
+   * 14 is millions): there it steps out to the deepest that fits, and the
+   * download's note says so.
    */
   tileZoom?: number
   /**
