@@ -286,12 +286,14 @@ const BURIN_NATURE_STYLE = {
 // by it (`minSize` to `size`): a city over a town over a park. A park or an
 // island is named only when it is big on the sheet (`minRank`: an area's is
 // 0.25 + the square root of its share of the page, so 0.35 is a hundredth).
+/** @type {TilePreset} */
 const PLACES = byBand({
   near:   "place:suburb,neighbourhood,quarter,island",
   city:   "place:city,town,suburb,quarter,neighbourhood,island",
   metro:  "place:city,town",
   region: "place:city",
 })
+/** @type {TilePreset} */
 const AIRPORTS = byBand({
   near:   "aerodrome_label:*",
   city:   "aerodrome_label:*",
