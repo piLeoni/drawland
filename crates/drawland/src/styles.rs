@@ -85,6 +85,9 @@ pub fn beside(path: &Path, kind: Option<ScreenKind>) -> Vec<Found> {
 mod tests {
     use super::*;
 
+    /// Where the built-in styles are published, read by address.
+    const REPOSITORY: &str = "https://raw.githubusercontent.com/piLeoni/drawland/main/crates/drawland/styles/";
+
     /// Every built-in style runs, and the folder and the table agree.
     #[test]
     fn every_built_in_style_runs() {
@@ -97,7 +100,14 @@ mod tests {
         on_disk.sort();
         let listed: Vec<String> = BUILT_IN.iter().map(|(n, _)| n.to_string()).collect();
         assert_eq!(on_disk, listed, "styles/ and BUILT_IN list the same styles");
-        let host = drawland_script::Host { styles: Some(crate::styles_in(&dir)), ..Default::default() };
+        // A style built on another by its address in this repository reads
+        // it here, as committed beside it.
+        let local = dir.clone();
+        let fetch: crate::Fetch = std::rc::Rc::new(move |url: &str| {
+            let name = url.strip_prefix(REPOSITORY).ok_or_else(|| format!("{url}: not fetched in tests"))?;
+            std::fs::read_to_string(local.join(name)).map_err(|e| format!("{url}: {e}"))
+        });
+        let host = drawland_script::Host { styles: Some(crate::styles_from(&dir, Some(fetch))), ..Default::default() };
         for (name, source) in BUILT_IN {
             drawland_script::evaluate_in(source, &host).unwrap_or_else(|e| panic!("{name}: {e}"));
         }

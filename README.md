@@ -324,7 +324,8 @@ built on another is that one in a view, and its own calls after it:
 ```js
 title("Karl the Fog")
 output({ width: "24in", height: "6in", scale: "1:10000", lat: 37.7688, lng: -122.4833 })
-const city = view({ id: "city" }, "city-grain")
+// City Grain from this repository: on main, it follows every change to it
+const city = view({ id: "city" }, "https://raw.githubusercontent.com/piLeoni/drawland/main/crates/drawland/styles/city-grain.js")
 // … the clouds, drawn over it, and a mask that cuts it under them
 compose.mask({ name: "under_clouds", from: cloudCover, occludes: [city] })
 ```

@@ -10,13 +10,14 @@ output({
   padding: "0.1in",
 })
 
-// Karl the Fog is City Grain under a sky: the whole of City Grain in a view,
-// and the clouds drawn over it. A view that leaves out its rectangle, place
-// and scale takes the page's, so the city follows the page wherever it is
-// moved, and every change to City Grain reaches it. A style of your own can
-// start the same way, from a built-in style by name ("city-grain") or from
-// one by URL ("https://raw.githubusercontent.com/…/v1/neon.js").
-const city = view({ id: "city" }, "city-grain")
+// Karl the Fog is City Grain under a sky: City Grain, read from drawland's
+// repository on GitHub, drawn whole in a view, and the clouds drawn over it.
+// Any style published as a file works the same way, yours or someone else's:
+// give `view` its address (a GitHub raw file, a gist). A view that leaves out
+// its rectangle, place and scale takes the page's, so the city follows the
+// page wherever it is moved, and every change to City Grain reaches it.
+const CITY_GRAIN = "https://raw.githubusercontent.com/piLeoni/drawland/main/crates/drawland/styles/city-grain.js"
+const city = view({ id: "city" }, CITY_GRAIN)
 
 // ═══════════════════════════════════════════════════════════════════════════
 // CLOUDS
