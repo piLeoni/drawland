@@ -155,9 +155,15 @@ enum Command {
     },
 }
 
-/// The profile named on the command line: a file, the built-in postcard, or
-/// a built-in style by name (`city-grain`).
-fn profile_at(path: &Path) -> Result<Profile, String> {
+/// The profile named on the command line: a file, the built-in postcard, a
+/// built-in style by name (`city-grain`), or a style by URL (downloaded and
+/// cached by `drawer`).
+fn profile_at(path: &Path, drawer: &Drawer) -> Result<Profile, String> {
+    if let Some(url) = path.to_str().filter(|p| p.starts_with("https://") || p.starts_with("http://")) {
+        let source = drawer.style(url)?;
+        let ts = url.split(['?', '#']).next().is_some_and(|p| p.ends_with(".ts") || p.ends_with(".mts"));
+        return Ok(if ts { Profile::typescript(&source, Path::new(".")) } else { Profile::script(&source, Path::new(".")) });
+    }
     if !path.exists() {
         if path == Path::new(POSTCARD_NAME) {
             return Ok(Profile::postcard());
@@ -262,7 +268,7 @@ where
         // No network for a dump: an address comes from the cache or not at all.
         let drawer = Drawer::new(Settings { cache, offline: true, refresh: false });
         let place = Place { address: None, lat, lng };
-        let graph = profile_at(&profile).and_then(|p| drawer.graph(&p, &place, &()).map_err(located));
+        let graph = profile_at(&profile, &drawer).and_then(|p| drawer.graph(&p, &place, &()).map_err(located));
         return match graph {
             Ok(g) => {
                 println!("{}", serde_json::to_string_pretty(&g.to_json()).unwrap_or_default());
@@ -278,7 +284,7 @@ where
     let term = Term::new();
     let drawer = Drawer::new(Settings { cache, offline, refresh });
     let mut printed: Option<String> = None;
-    let result = profile_at(&profile)
+    let result = profile_at(&profile, &drawer)
         .and_then(|p| drawer.make(&p, &Place { address, lat, lng }, &term).map_err(located))
         .and_then(|made| match made {
             Made::Paper(map) => {
@@ -345,8 +351,11 @@ mod tests {
         let cli = Cli::try_parse_from(["drawland", "serve", "1-bit.js", "--port", "8701"]).unwrap();
         assert!(matches!(cli.command, Some(Command::Serve { port: 8701, .. })));
         // A built-in style by name draws; a name that is neither a file nor built in fails.
-        assert!(profile_at(Path::new("city-grain")).is_ok());
-        assert!(profile_at(Path::new("no-such-style")).is_err());
+        let drawer = Drawer::new(Settings { cache: std::env::temp_dir().join("drawland-no-cache"), offline: true, refresh: false });
+        assert!(profile_at(Path::new("city-grain"), &drawer).is_ok());
+        assert!(profile_at(Path::new("no-such-style"), &drawer).is_err());
+        let e = profile_at(Path::new("https://example.com/never-cached.js"), &drawer).err().unwrap_or_default();
+        assert!(e.contains("--offline"), "a URL is downloaded, not read as a file: {e}");
         // Bare, nothing to draw: the help.
         assert!(Cli::try_parse_from(["drawland"]).unwrap().draw.profile.is_none());
     }

@@ -330,7 +330,8 @@ impl Graph {
     /// `view({ … }, style)` begins: the calls until [`Graph::view_end`]
     /// build the view's own graph.
     pub fn view_begin(&mut self, spec: &Arg) -> Result<()> {
-        let head = view_keys(spec).map_err(|e| self.error(e))?;
+        let page = self.current_output("view").ok();
+        let head = view_keys(spec, page.as_ref()).map_err(|e| self.error(e))?;
         if self.stack.len() > VIEW_DEPTH {
             return Err(self.error("views nest too deep"));
         }
@@ -431,18 +432,36 @@ fn target(text: &str) -> std::result::Result<Target, String> {
 
 /// The output keys a view's spec sets: `{ id, at: [x, y], size: [w, h] }` in
 /// page mm, and the place (`lat`, `lng`, `scale`, `bearing`, `tileZoom`,
-/// `projection`).
-fn view_keys(spec: &Arg) -> std::result::Result<ViewHead, String> {
+/// `projection`). What it leaves out is the page's (`page`, the output the
+/// view is drawn on): the rectangle inside its padding, its place and
+/// scale, so `view({ id: "city" }, "city-grain")` is City Grain under the
+/// page's own drawing, wherever the page is moved.
+fn view_keys(spec: &Arg, page: Option<&OutputSpec>) -> std::result::Result<ViewHead, String> {
     let spec = spec.to_json();
-    let o = spec.as_object().ok_or("view takes { at, size, lat, lng, scale, … }")?;
-    let pair = |k: &str| -> std::result::Result<(f64, f64), String> {
-        match o.get(k).and_then(Value::as_array).map(|a| a.iter().map(Value::as_f64).collect::<Vec<_>>()) {
-            Some(v) if v.len() == 2 && v.iter().all(Option::is_some) => Ok((v[0].unwrap(), v[1].unwrap())),
-            _ => Err(format!("view.{k} is [x, y] in millimetres")),
+    let o = spec.as_object().ok_or("view takes { id, at, size, lat, lng, scale, … }")?;
+    let pair = |k: &str| -> std::result::Result<Option<(f64, f64)>, String> {
+        match o.get(k) {
+            None | Some(Value::Null) => Ok(None),
+            Some(v) => match v.as_array().map(|a| a.iter().map(Value::as_f64).collect::<Vec<_>>()) {
+                Some(v) if v.len() == 2 && v.iter().all(Option::is_some) => Ok(Some((v[0].unwrap(), v[1].unwrap()))),
+                _ => Err(format!("view.{k} is [x, y] in millimetres")),
+            },
         }
     };
-    let at = pair("at")?;
-    let (w, h) = pair("size")?;
+    let inside = || -> std::result::Result<((f64, f64), (f64, f64)), String> {
+        let p = page.ok_or("view: give it at and size, or call output({ … }) first: a view without them covers the page")?;
+        let (pad, w, h) = (&p.padding, p.width.0, p.height.0);
+        Ok(((pad.x, pad.y), (w - 2.0 * pad.x, h - 2.0 * pad.y)))
+    };
+    let (at, (w, h)) = match (pair("at")?, pair("size")?) {
+        (Some(at), Some(size)) => (at, size),
+        (None, None) => inside()?,
+        (Some(at), None) => {
+            let p = page.ok_or("view.size: give it, or call output({ … }) first")?;
+            (at, (p.width.0 - p.padding.x - at.0, p.height.0 - p.padding.y - at.1))
+        }
+        (None, Some(size)) => (inside()?.0, size),
+    };
     if w <= 0.0 || h <= 0.0 {
         return Err("view.size must be positive".into());
     }
@@ -451,9 +470,24 @@ fn view_keys(spec: &Arg) -> std::result::Result<ViewHead, String> {
     keys.insert("width".into(), Value::String(format!("{w}mm")));
     keys.insert("height".into(), Value::String(format!("{h}mm")));
     keys.insert("padding".into(), Value::from(0));
-    for k in ["lat", "lng", "scale", "bearing", "tileZoom", "projection"] {
+    const PLACE: [&str; 6] = ["lat", "lng", "scale", "bearing", "tileZoom", "projection"];
+    for k in PLACE {
         if let Some(v) = o.get(k) {
             keys.insert(k.into(), v.clone());
+        }
+    }
+    // The page's place and scale for what the view leaves out; its address
+    // when it has no lat and lng yet.
+    if let Some(Value::Object(own)) = page.map(|p| serde_json::to_value(p).unwrap_or_default()) {
+        let has_place = keys.contains_key("lat") || keys.contains_key("lng");
+        for k in PLACE.iter().copied().chain(["address"]) {
+            let place = matches!(k, "lat" | "lng" | "address");
+            if keys.contains_key(k) || (place && has_place) || (k == "address" && own.contains_key("lat")) {
+                continue;
+            }
+            if let Some(v) = own.get(k).filter(|v| !v.is_null()) {
+                keys.insert(k.into(), v.clone());
+            }
         }
     }
     let ink = match o.get("ink") {

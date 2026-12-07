@@ -103,6 +103,25 @@ mod tests {
         }
     }
 
+    /// A view's style by name: beside the profile first, then built in; a
+    /// URL downloaded, a `.ts` one with its types taken out.
+    #[test]
+    fn a_style_by_name_is_found_beside_then_built_in_then_by_url() {
+        let dir = std::env::temp_dir().join(format!("drawland-styles-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("city-grain.js"), "// mine").unwrap();
+        let fetch: crate::Fetch = std::rc::Rc::new(|url: &str| Ok(format!("const x: number = 1 // {url}")));
+        let styles = crate::styles_from(&dir, Some(fetch));
+        assert_eq!(styles("city-grain").unwrap(), "// mine", "beside the profile wins");
+        assert!(styles("karl-the-fog").unwrap().contains("Karl the Fog"), "then built in");
+        assert!(styles("nope").unwrap_err().contains("drawland styles"));
+        assert!(styles("https://example.com/a.js").unwrap().contains("x: number"), "a .js is read as it is");
+        let ts = styles("https://example.com/a.ts?v=1").unwrap();
+        assert!(!ts.contains(": number") && ts.contains("const x"), "a .ts has its types taken out: {ts}");
+        assert!(crate::styles_in(&dir)("https://example.com/a.js").unwrap_err().contains("no styles by URL"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn the_screen_styles_in_styles_are_found_own_first() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("styles");

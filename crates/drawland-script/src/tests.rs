@@ -700,6 +700,35 @@ fn a_view_can_draw_in_a_style_the_host_lends() {
 }
 
 #[test]
+fn a_view_that_leaves_out_its_place_and_size_takes_the_pages() {
+    // Another style under the page's own drawing: Karl the Fog is City Grain
+    // and clouds, wherever the page is moved.
+    let styles: crate::Styles = std::rc::Rc::new(|_: &str| {
+        Ok("output({ lat: 1, lng: 2, scale: 2000, bearing: 9 })\ndraw({ id: 'roads', from: lines.of(features.tiles('roads')) })\n".to_string())
+    });
+    let host = crate::Host { styles: Some(styles), ..crate::Host::default() };
+    let page = "output({ width: '200mm', height: '100mm', padding: '5mm', scale: '1:10000', lat: 37.77, lng: -122.48, bearing: -3, tileZoom: 13 })\n";
+    let g = crate::evaluate_in(&format!("{page}const city = view({{ id: 'city' }}, 'base')\n"), &host).unwrap();
+    let view = &g.views[0];
+    let o = &view.grammar.output;
+    assert_eq!(view.at, (5.0, 5.0), "inside the page's padding");
+    assert_eq!((o.width.0, o.height.0), (190.0, 90.0));
+    assert_eq!((o.lat, o.lng), (Some(37.77), Some(-122.48)), "the page's place, not the style's");
+    assert_eq!((o.bearing, o.tile_zoom), (-3.0, Some(13)));
+    assert_eq!(serde_json::to_value(&o.scale).unwrap(), serde_json::to_value(&g.output.scale).unwrap());
+    // What it gives wins; the host's place moves the page and the view with it.
+    let g = crate::evaluate_in(&format!("{page}view({{ id: 'city', scale: 2000 }}, 'base')\n"), &host).unwrap();
+    assert_eq!(g.views[0].grammar.output.lat, Some(37.77));
+    assert_ne!(serde_json::to_value(&g.views[0].grammar.output.scale).unwrap(), serde_json::to_value(&g.output.scale).unwrap());
+    let moved = crate::Host { place: Some((45.43, 12.33)), ..host.clone() };
+    let g = crate::evaluate_in(&format!("{page}view({{ id: 'city' }}, 'base')\n"), &moved).unwrap();
+    assert_eq!(g.views[0].grammar.output.lat, Some(45.43));
+    // With no output yet, a view must say where it goes.
+    let e = crate::evaluate_in("view({ id: 'city' }, 'base')", &host).expect_err("no page to cover");
+    assert!(e.to_string().contains("give it at and size"), "{e}");
+}
+
+#[test]
 fn text_counters_open_only_when_asked() {
     let g = evaluate("const a = areas.text({ text: 'A', counters: 'open' }); const b = areas.text({ text: 'B' })").unwrap();
     let json = g.to_json().to_string();

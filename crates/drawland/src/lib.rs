@@ -312,6 +312,12 @@ impl Drawer {
         Drawer { http: http::Http::new(settings.cache, settings.offline, settings.refresh), tiles: TileMemo::default() }
     }
 
+    /// A style's script by URL, downloaded once and cached (`--refresh`
+    /// downloads it again).
+    pub fn style(&self, url: &str) -> Result<String, String> {
+        self.http.style(url)
+    }
+
     /// `address` looked up with Nominatim (cached): `(lat, lng)`.
     pub fn geocode(&self, address: &str) -> Result<(f64, f64), String> {
         self.http.geocode(address).map(|(lng, lat)| (lat, lng))
@@ -352,7 +358,9 @@ impl Drawer {
             _ => None,
         };
         let task = Task::begin(progress, "script", None, "script", 0, "");
-        match evaluate(source, typescript, profile.dir(), at, &mut lookup) {
+        let http = self.http.with_same_settings();
+        let fetch: Fetch = Rc::new(move |url: &str| http.style(url));
+        match evaluate(source, typescript, profile.dir(), Some(fetch), at, &mut lookup) {
             Ok(g) => {
                 let nodes: usize = g.sections.iter().map(|(_, d)| d.len()).sum();
                 task.ok(&format!("{nodes} nodes · {} draws", g.draw.len()));
@@ -621,10 +629,11 @@ fn evaluate(
     source: &str,
     typescript: bool,
     dir: &Path,
+    fetch: Option<Fetch>,
     at: Option<(f64, f64)>,
     lookup: &mut dyn FnMut(&str) -> Result<(f64, f64), String>,
 ) -> Result<Grammar, String> {
-    let host = drawland_script::Host { place: at, styles: Some(styles_in(dir)), typescript };
+    let host = drawland_script::Host { place: at, styles: Some(styles_from(dir, fetch)), typescript };
     match drawland_script::evaluate_in(source, &host) {
         Err(drawland_script::ScriptError { address: Some(address), .. }) if at.is_none() => {
             let found = lookup(&address)?;
@@ -635,11 +644,27 @@ fn evaluate(
     }
 }
 
+/// Downloads a style by URL.
+pub(crate) type Fetch = Rc<dyn Fn(&str) -> Result<String, String>>;
+
 /// The styles a view names, read beside the profile: `name.js`, or
 /// `name.ts` (its types taken out); else the built-in style of that name.
+/// No URLs: [`Drawer`] lends those ([`styles_from`]).
 pub fn styles_in(dir: &Path) -> drawland_script::Styles {
+    styles_from(dir, None)
+}
+
+/// [`styles_in`], and a name that is a URL (`https://…/style.js`, `.ts`)
+/// downloaded with `fetch`.
+pub(crate) fn styles_from(dir: &Path, fetch: Option<Fetch>) -> drawland_script::Styles {
     let dir = dir.to_path_buf();
     Rc::new(move |name: &str| {
+        if name.starts_with("https://") || name.starts_with("http://") {
+            let fetch = fetch.as_ref().ok_or_else(|| format!("{name}: this host reads no styles by URL"))?;
+            let source = fetch(name)?;
+            let ts = name.split(['?', '#']).next().is_some_and(|p| p.ends_with(".ts") || p.ends_with(".mts"));
+            return if ts { drawland_script::strip_types(&source).map_err(|e| format!("{name}: {e}")) } else { Ok(source) };
+        }
         let js = dir.join(format!("{name}.js"));
         let ts = dir.join(format!("{name}.ts"));
         match (std::fs::read_to_string(&js), std::fs::read_to_string(&ts)) {

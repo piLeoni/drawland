@@ -315,7 +315,21 @@ data: heights and the like come back as features with tags
 A profile can draw another place into a rectangle of its page in a style
 named by its script: `view({ id, at, size, lat, lng, scale }, "city-grain")`
 reads `city-grain.js` (or `.ts`) beside the profile, else the built-in style
-of that name, from JavaScript, Python or Node alike.
+of that name, from JavaScript, Python or Node alike. A URL is a name too
+(`"https://raw.githubusercontent.com/you/styles/v1/neon.js"`, downloaded once
+and cached): pin a tag or a commit in it so the map stays the same. What the
+view leaves out is the page's — its rectangle, place and scale — so a style
+built on another is that one in a view, and its own calls after it:
+
+```js
+title("Karl the Fog")
+output({ width: "24in", height: "6in", scale: "1:10000", lat: 37.7688, lng: -122.4833 })
+const city = view({ id: "city" }, "city-grain")
+// … the clouds, drawn over it, and a mask that cuts it under them
+compose.mask({ name: "under_clouds", from: cloudCover, occludes: [city] })
+```
+
+`drawland https://…/style.js` draws a style by URL straight away.
 
 `crates/drawland-script/drawland.d.ts` is the library's exact description: an
 editor that knows TypeScript autocompletes and type-checks a profile against

@@ -1395,8 +1395,9 @@ impl Graph {
     }
 
     fn label_look(&self, look: &Obj, wh: &str, what: &str, others: &[&str]) -> Result<Map<String, Value>> {
-        const LOOK: [(&str, &str); 11] = [
+        const LOOK: [(&str, &str); 12] = [
             ("size", "size"),
+            ("minRank", "min_rank"),
             ("minSize", "min_size"),
             ("padding", "padding"),
             ("spacing", "spacing"),
@@ -1420,6 +1421,12 @@ impl Graph {
                 }
                 "curved" | "upper" | "keepCenterline" => {
                     out.insert(g.to_string(), Value::Bool(v.truthy()));
+                }
+                "minRank" => {
+                    if !v.as_num().is_some_and(|n| (0.0..=1.0).contains(&n)) {
+                        return self.fail(format!("{wh}: minRank is an importance from 0 to 1, got {}", describe(Some(v))));
+                    }
+                    out.insert("min_rank".into(), v.to_json());
                 }
                 "buffer" => {
                     if !v.as_num().is_some_and(|n| n.fract() == 0.0 && n >= 0.0) {

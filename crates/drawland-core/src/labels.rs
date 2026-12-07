@@ -61,6 +61,9 @@ pub struct Style {
     /// A dot this big (radius, mm) at a place's point, its name set beside it
     /// rather than on it; the dot is part of the label's area. 0 = no dot.
     pub marker: Mm,
+    /// Names less important than this (0 to 1, as `Named::rank`) are not
+    /// placed: a small park on a map of a region, a hamlet. 0 = every name.
+    pub min_rank: f64,
     /// The first rule whose `tags` match wins; its fields override the ones above.
     pub rules: Vec<LabelRule>,
 }
@@ -80,6 +83,7 @@ impl Default for Style {
             buffer_step: Mm(0.1),
             keep_centerline: true,
             marker: Mm(0.0),
+            min_rank: 0.0,
             rules: Vec::new(),
         }
     }
@@ -118,6 +122,8 @@ pub struct LabelRule {
     pub keep_centerline: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub marker: Option<Mm>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_rank: Option<f64>,
 }
 
 fn tags_in<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<(String, TagTest)>, D::Error> {
@@ -144,6 +150,7 @@ struct Look {
     buffer_step: Mm,
     keep_centerline: bool,
     marker: Mm,
+    min_rank: f64,
 }
 
 impl Style {
@@ -163,6 +170,7 @@ impl Style {
             buffer_step: r.buffer_step.unwrap_or(self.buffer_step),
             keep_centerline: r.keep_centerline.unwrap_or(self.keep_centerline),
             marker: r.marker.unwrap_or(self.marker),
+            min_rank: r.min_rank.unwrap_or(self.min_rank),
         };
         let bucket = if self.rules.iter().any(|rule| select::passes(&rule.tags, f)) {
             r.id.clone()
@@ -726,6 +734,7 @@ pub fn place_avoiding(
             let text = if look.upper { n.text.to_uppercase() } else { n.text };
             Candidate { text, rank: n.rank, shape: n.shape, look, rule }
         })
+        .filter(|c| c.rank >= c.look.min_rank)
         .collect();
 
     let max_cap = candidates.iter().map(|c| c.look.size.0.max(c.look.min_size.0)).fold(style.size.0, f64::max);
@@ -1078,6 +1087,29 @@ mod tests {
         let quarter = place_pin("Porta Romana", "quarter", "40", (50.0, 50.0));
         let placed = place(&[motorway, quarter], &frame(), &style, &GoogleFonts::new(), &StrokeFonts::new()).unwrap();
         assert!(placed.buckets.get("places").is_some_and(|b| !b.lines.is_empty()), "the quarter is named");
+    }
+
+    #[test]
+    fn names_below_the_min_rank_are_not_placed() {
+        // A region's map: the city is named, the hamlet and the small park not.
+        let park = Feature {
+            element: Element::Tile,
+            id: 1,
+            tags: [("name", "Park"), ("tiles:layer", "park")].into_iter().map(|(k, v)| (k.into(), v.into())).collect(),
+            geometry: Geometry::Polygon(geo::Rect::new((60.0, 60.0), (84.0, 80.0)).to_polygon()),
+        };
+        let features = [place_pin("Bologna", "city", "5", (30.0, 30.0)), place_pin("Ca' di Sotto", "hamlet", "20", (60.0, 30.0)), park];
+        let style = |v: serde_json::Value| -> Style { serde_json::from_value(v).unwrap() };
+        let placed = |s: &Style| place(&features, &frame(), s, &GoogleFonts::new(), &StrokeFonts::new()).unwrap();
+        let all = placed(&style(serde_json::json!({ "rules": [{ "id": "park", "tags": { "tiles:layer": "park" } }] })));
+        assert!(all.buckets.get("park").is_some_and(|b| !b.lines.is_empty()), "every name by default");
+        let some = placed(&style(serde_json::json!({ "min_rank": 0.5, "rules": [{ "id": "park", "tags": { "tiles:layer": "park" } }] })));
+        assert!(some.buckets.get("park").is_none_or(|b| b.lines.is_empty()), "the small park goes");
+        assert!(!some.lines.is_empty(), "the city stays");
+        assert!(some.lines.len() < all.lines.len());
+        // A rule's own min_rank wins over the style's.
+        let parks_too = placed(&style(serde_json::json!({ "min_rank": 0.5, "rules": [{ "id": "park", "tags": { "tiles:layer": "park" }, "min_rank": 0 }] })));
+        assert!(parks_too.buckets.get("park").is_some_and(|b| !b.lines.is_empty()));
     }
 
     #[test]

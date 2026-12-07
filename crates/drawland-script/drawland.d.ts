@@ -1431,6 +1431,14 @@ interface LabelOptions {
   size?: Length
   /** Capital height of the least important. Default `"1.1mm"`. */
   minSize?: Length
+  /**
+   * Leave out names less important than this, 0 to 1: a place by its class
+   * and rank (a city 0.75–1, a town 0.6–0.8, a village or suburb 0.45–0.6, a
+   * quarter 0.35–0.5, a neighbourhood 0.3–0.45, a hamlet 0.25–0.4), an area
+   * by its share of the page (0.25 + √share: a park a hundredth of the page
+   * is 0.35), a road by its class, a point of interest 0.25. Default 0, every name.
+   */
+  minRank?: number
   /** Clear space kept around every letter. Default `"0.5mm"`. */
   padding?: Length
   /** Distance between two labels of the same name. Default `"70mm"`. */
@@ -1478,6 +1486,8 @@ interface LabelRule {
   font?: LabelFont
   size?: Length
   minSize?: Length
+  /** Leave out this rule's names less important than this (see `LabelOptions.minRank`). */
+  minRank?: number
   padding?: Length
   spacing?: Length
   curved?: boolean
@@ -1733,10 +1743,10 @@ declare function title(text: string): void
 interface ViewSpec {
   /** A name for the view: `compose.mask({ occludes: [id] })` cuts it. */
   id: string
-  /** Top-left corner on the page, in mm. */
-  at: [number, number]
-  /** Width and height on the page, in mm. */
-  size: [number, number]
+  /** Top-left corner on the page, in mm. Default: the page's, inside its padding. */
+  at?: [number, number]
+  /** Width and height on the page, in mm. Default: the page inside its padding (from `at`, to its edge). */
+  size?: [number, number]
   lat?: number
   lng?: number
   scale?: string | number
@@ -1751,7 +1761,11 @@ interface ViewSpec {
  * Another place, at its own scale, drawn into a rectangle of this page: a
  * postcard of four corners of a city, an inset. The style is a script by
  * name (`"city-grain"`: on the command line, `city-grain.js` beside the
- * profile) or a function whose calls build the view's own graph. The view is drawn under the page's own groups; a page mask that
+ * profile, else the built-in style of that name) or a function whose calls
+ * build the view's own graph. What the spec leaves out is the page's: its
+ * rectangle inside the padding, its place, scale, bearing, projection and
+ * tile zoom, so a style drawn on top of another is
+ * `view({ id: "city" }, "city-grain")` and its own calls after it. The view is drawn under the page's own groups; a page mask that
  * names it in `occludes` cuts it (a title knocked out of all four). Returns
  * the view's id.
  */

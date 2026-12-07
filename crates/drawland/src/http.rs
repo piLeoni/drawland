@@ -257,6 +257,44 @@ impl Http {
     }
 }
 
+impl Http {
+    /// Another client with the same cache and settings: for a closure that
+    /// outlives a borrow of this one (the styles a script names by URL).
+    pub fn with_same_settings(&self) -> Http {
+        Http::new(self.cache.clone(), self.offline, self.refresh)
+    }
+
+    /// A style by URL (`view({ … }, "https://…/style.js")`), cached in
+    /// `<cache>/styles/<sha1 of the url>.js` and kept until `--refresh`: a
+    /// style is code, not a feed, and a map drawn twice should draw the same.
+    /// Pin a version in the URL (a tag or a commit) to keep it so for others.
+    pub fn style(&self, url: &str) -> Result<String, String> {
+        let dir = self.cache.join("styles");
+        let path = dir.join(format!("{}.js", sha1_smol::Sha1::from(url).digest()));
+        if !self.refresh {
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                return Ok(text);
+            }
+        }
+        if self.offline {
+            return Err(format!("{url}: not in {} and --offline is set", display(&dir)));
+        }
+        let text = self
+            .agent
+            .get(url)
+            .header("User-Agent", USER_AGENT)
+            .call()
+            .and_then(|mut r| r.body_mut().with_config().limit(STYLE_MAX_BYTES).read_to_string())
+            .map_err(|e| format!("{url}: {e}"))?;
+        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        std::fs::write(&path, &text).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(text)
+    }
+}
+
+/// The largest style read by URL.
+const STYLE_MAX_BYTES: u64 = 4 * 1024 * 1024;
+
 /// How long a downloaded dataset is reused: long enough to iterate on a
 /// profile, short enough that a live feed (earthquakes) stays current.
 pub const DATA_MAX_AGE_S: u64 = 15 * 60;
