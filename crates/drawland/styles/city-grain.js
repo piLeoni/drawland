@@ -7,7 +7,6 @@ output({
   projection: "webmercator",
   lat: 37.8053189,
   lng: -122.4436244,
-  tileZoom: 14,
   padding: "0.1in",
 })
 
@@ -29,6 +28,28 @@ const pen = (k) => PEN * k
  * @returns {number}
  */
 const ground = (m) => (m * 1000) / world.scale
+/**
+ * How much ground the sheet holds, by zoom (`world.at`: the style's own
+ * 1:10000 is zoom 12.6 here). Every switch below reads it:
+ *   near    from 11.5, closer than about 1:21000: the style as made — streets
+ *           and sights named, buildings hatched
+ *   city    9.5 to 11.5, to about 1:86000: a whole city — its quarters named,
+ *           streets single lines, no buildings
+ *   metro   6.5 to 9.5, to about 1:690000: cities and towns, the main roads,
+ *           the big parks and airports
+ *   region  farther: cities, motorways and trunks, the largest reserves
+ * @type {"near" | "city" | "metro" | "region"}
+ */
+const BAND = world.at(["step", ["zoom"], "region", 6.5, "metro", 9.5, "city", 11.5, "near"])
+const NEAR = BAND === "near"
+/**
+ * A value for each band.
+ * @template T
+ * @param {{ near: T, city: T, metro: T, region: T }} values
+ * @returns {T}
+ */
+const byBand = (values) => values[BAND]
+
 /** @param {Exclude<Stroke, string>} stroke @returns {Stroke} */
 const penStroke = (stroke) => /** @type {Stroke} */ ({ ...stroke, width: pen(1), cap: "round" })
 
@@ -56,12 +77,15 @@ const STROKE_FERRY         = penStroke({ style: "dash",   dash: pen(2.25), gap: 
 // 1b. Geometry Buffers & Clearances
 const OCEAN_SEAM_GROW  = pen(1.75)
 const FRAME_CLIP_INSET = pen(-1.25)
-const RUNWAY_HALF_W    = pen(10)
+// Runways at a set width on paper near; farther, their own width on the
+// ground (at least a nib), so an airstrip is not a slab.
+const RUNWAY_HALF_W    = byBand({ near: pen(10), city: pen(10), metro: Math.max(ground(30), pen(1)), region: pen(1) })
 const TAXIWAY_HALF_W   = pen(3.25)
 const PIER_HALF_W      = pen(1.25)
 const FERRY_CLEAR_W    = pen(1.75)
 const TRAIL_CLEAR_W    = pen(2.25)
 const LABEL_CLEAR_W    = pen(4.5)   // paper kept clear around every name
+const LABEL_GAP_CLOSE  = pen(4)     // the gaps between a name's words cleared too
 const NATURE_MERGE_GAP = pen(0.75)
 const NATURE_RING_CLIP = pen(-0.25)
 const SIMPLIFY_TOL     = pen(0.15)
@@ -96,8 +120,14 @@ const ROADS_AS_LINES = world.at(["<", ["zoom"], 12])
  */
 const trueFrom = (zoom, near) =>
   world.at(["step", ["zoom"], ["literal", { singleLine: true, clearance: { paper: pen(2) } }], zoom, ["literal", near]])
-/** The road classes cars use: the only ones drawn once roads are lines. */
+/** The road classes cars use: the only ones drawn once roads are lines; farther out, fewer. */
 const VEHICLE_ROADS = ["motorway", "trunk", "primary", "secondary", "tertiary", "minor", "service", "rail"]
+const ROAD_CLASSES = byBand({
+  near:   VEHICLE_ROADS,
+  city:   ["motorway", "trunk", "primary", "secondary", "tertiary", "minor", "rail"],
+  metro:  ["motorway", "trunk", "primary", "secondary", "rail"],
+  region: ["motorway", "trunk", "rail"],
+})
 /** @type {Omit<RoadOptions, "from">} */
 const ROAD_OPTIONS = {
   widthMode: "ground",
@@ -251,30 +281,34 @@ const BURIN_NATURE_STYLE = {
 }
 
 // 1g. Typography & Label Rules (draw.land monoline `futural` only)
-// Ranges by zoom (`world.at`): the style's own 1:10000 is zoom 12.6 here, so
-// everything below switches only farther out. There no streets, sights or
-// route numbers are named, and a building is an outline, its hatching gone.
-// Which places are named follows how much ground the sheet holds:
-//   near (from 11.5, about 1:21000)  a city's quarters, one cap height
-//   a city (9.5 to 11.5, to 1:86000) the city and towns, then its quarters
-//   a metro area (7.5 to 9.5)        cities and towns, no quarters
-//   a region (below 7.5)             cities only
-// Out of the near band the names are sized by importance (`minSize` to
-// `size`), a city over a town over a park.
-const NEAR = world.at([">=", ["zoom"], 11.5])
-const PLACES = world.at(["step", ["zoom"],
-  "place:city,island",
-  7.5, "place:city,town,island",
-  9.5, "place:city,town,suburb,quarter,neighbourhood,island",
-  11.5, "place:suburb,neighbourhood,quarter,island",
-])
-const LABEL_SIZE     = world.at(["step", ["zoom"], pen(10), 11.5, pen(11)])
-const LABEL_MIN_SIZE = world.at(["step", ["zoom"], pen(7), 11.5, pen(11)])
+// What is named follows the band (`BAND`). Near, a city's quarters, its
+// streets and sights, one cap height. Farther, places by importance, sized
+// by it (`minSize` to `size`): a city over a town over a park. A park or an
+// island is named only when it is big on the sheet (`minRank`: an area's is
+// 0.25 + the square root of its share of the page, so 0.35 is a hundredth).
+const PLACES = byBand({
+  near:   "place:suburb,neighbourhood,quarter,island",
+  city:   "place:city,town,suburb,quarter,neighbourhood,island",
+  metro:  "place:city,town",
+  region: "place:city",
+})
+const AIRPORTS = byBand({
+  near:   "aerodrome_label:*",
+  city:   "aerodrome_label:*",
+  metro:  "aerodrome_label:international,public",
+  region: "aerodrome_label:international",
+})
+const PARK_MIN_RANK   = byBand({ near: 0, city: 0.3, metro: 0.35, region: 0.42 })
+// A whole city's quarters only the better known (OpenMapTiles ranks them):
+// Tokyo numbers every block.
+const PLACE_MIN_RANK  = byBand({ near: 0, city: 0.36, metro: 0, region: 0 })
+const LABEL_SIZE      = byBand({ near: pen(11), city: pen(10), metro: pen(10), region: pen(10) })
+const LABEL_MIN_SIZE  = byBand({ near: pen(11), city: pen(7), metro: pen(7), region: pen(7) })
 /** @type {LabelRule[]} */
 const LABEL_RULES = [
-  { id: "park",      tags: { "tiles:layer": "park" } },
+  { id: "park",      tags: { "tiles:layer": "park" }, minRank: PARK_MIN_RANK },
   { id: "aerodrome", tags: { "tiles:layer": "aerodrome_label" } },
-  { id: "place",     tags: { "tiles:layer": "place" } },
+  { id: "place",     tags: { "tiles:layer": "place" }, minRank: PLACE_MIN_RANK },
   { id: "poi",       tags: { "tiles:layer": "poi" } },
   { id: "major",     tags: { class: ["motorway", "trunk", "primary"] } },
   { id: "street",    tags: { "tiles:layer": "transportation_name" } },
@@ -359,23 +393,33 @@ const frame = page.frame
 // Mainline rail only (`transportation:rail/rail`); omit `transit`/tram/light_rail from the `rail` preset.
 const roadFeatures = features.tiles("roads", "transportation:rail/rail")
 const roads = modules.roads({
-  from: ROADS_AS_LINES ? features.where(roadFeatures, { class: VEHICLE_ROADS }) : roadFeatures,
+  from: ROADS_AS_LINES ? features.where(roadFeatures, { class: ROAD_CLASSES }) : roadFeatures,
   ...ROAD_OPTIONS,
 })
 const buildings = areas.polygons(features.tiles("buildings"))
 const aerialways = lines.of(features.tiles("transportation:aerialway"))
 
-const runwayLines = lines.of(features.tiles("aeroway:runway"))
+/**
+ * The features of `selector`, or none in the bands left out.
+ * @param {TilePreset} selector
+ * @param {Array<typeof BAND>} bands
+ */
+const tilesIn = (selector, bands) => {
+  const all = features.tiles(selector)
+  return bands.includes(BAND) ? all : features.where(all, { "tiles:layer": false })
+}
+// Airfields: runways out to a metro area, taxiways and aprons only on a city's sheet.
+const runwayLines = lines.of(tilesIn("aeroway:runway", ["near", "city", "metro"]))
 const runways = areas.union(
-  areas.polygons(features.tiles("aeroway:runway")),
+  areas.polygons(tilesIn("aeroway:runway", ["near", "city", "metro"])),
   areas.buffer(runwayLines, RUNWAY_HALF_W, { cap: "flat" }),
 )
-const taxiwayLines = lines.of(features.tiles("aeroway:taxiway"))
+const taxiwayLines = lines.of(tilesIn("aeroway:taxiway", ["near", "city"]))
 const taxiways = areas.union(
-  areas.polygons(features.tiles("aeroway:taxiway")),
+  areas.polygons(tilesIn("aeroway:taxiway", ["near", "city"])),
   areas.buffer(taxiwayLines, TAXIWAY_HALF_W),
 )
-const aprons = areas.polygons(features.tiles("aeroway:apron,helipad"))
+const aprons = areas.polygons(tilesIn("aeroway:apron,helipad", ["near", "city"]))
 const aerowayStrips = areas.union(runways, taxiways)
 const aerowayPaved = areas.union(aerowayStrips, aprons)
 const aerodromes = areas.polygons(features.tiles("aeroway:aerodrome,heliport"))
@@ -490,7 +534,7 @@ const labels = modules.labels({
     features.tiles("parks"),
     features.tiles(PLACES),
     ...(NEAR ? [features.tiles("poi:attraction,museum,monument,castle,theme_park,viewpoint")] : []),
-    features.tiles("aerodrome_label:*"),
+    features.tiles(AIRPORTS),
   ],
   font: "futural",
   size: LABEL_SIZE,
@@ -548,10 +592,13 @@ const roadDraws = [
   draw({ id: "lines_roads_seams",    from: roads.seams,                stroke: STROKE_SOLID }),
 ]
 
-const buildingDraws = [
-  ...(NEAR ? [draw({ id: "fill_buildings", from: fills.fill({ in: buildings, ...FILL_BUILDINGS }), stroke: STROKE_SOLID })] : []),
-  draw({ id: "lines_buildings_ring", from: lines.rings(buildings), stroke: STROKE_SOLID }),
-]
+// Near, buildings hatched; farther, none: their outlines close into grey.
+const buildingDraws = NEAR
+  ? [
+      draw({ id: "fill_buildings", from: fills.fill({ in: buildings, ...FILL_BUILDINGS }), stroke: STROKE_SOLID }),
+      draw({ id: "lines_buildings_ring", from: lines.rings(buildings), stroke: STROKE_SOLID }),
+    ]
+  : []
 
 draw({ id: "lines_labels", from: labels.lines, stroke: STROKE_SOLID })
 
@@ -559,7 +606,9 @@ draw({ id: "lines_labels", from: labels.lines, stroke: STROKE_SOLID })
 // 4. OCCLUSION MASKS & LAYER ORDER
 // ═══════════════════════════════════════════════════════════════════════════
 const underRoads = [...groundDraws, ...natureDraws, ...waterDraws]
-const labelClear = areas.grow(labels.area, LABEL_CLEAR_W)
+// Grown past the clearance, then shrunk back: the gaps between words close,
+// so no line shows between them.
+const labelClear = areas.grow(areas.grow(labels.area, LABEL_CLEAR_W + LABEL_GAP_CLOSE), -LABEL_GAP_CLOSE)
 
 compose.mask({ name: "mask_clear_trails",   from: trailClear,    occludes: ["lines_nature_terrain", ...natureFills] })
 compose.mask({ name: "mask_canopy_over",    from: canopyCover,   occludes: [...underRoads, ...pathDraws, ...roadDraws] })
@@ -595,7 +644,7 @@ compose.order(
   "lines_nature_terrain",
   "lines_ridges",
   "lines_piers",
-  "lines_buildings_ring",
+  ...(NEAR ? ["lines_buildings_ring"] : []),
   "lines_ground_burin",
   ...(NEAR ? ["fill_buildings"] : []),
   "fill_wood_foliage",
@@ -614,7 +663,7 @@ compose.order(
 const cityLines = [
   "lines_roads_outlines",
   "lines_roads_seams",
-  "lines_buildings_ring",
+  ...(NEAR ? ["lines_buildings_ring"] : []),
   "fill_wood_foliage",
   "fill_park_foliage",
   "fill_shrub_foliage",
@@ -650,7 +699,7 @@ const fillLayers = [
 
 compose.deoverlap(cityLines, { tolerance: pen(1.2), selfOverlap: true, acrossLayers: true })
 compose.linemerge(cityLines, pen(2))
-compose.filter(["lines_buildings_ring", "lines_roads_outlines", "lines_roads_seams", "lines_aeroway", "lines_piers", "lines_dock_ring"], { minLength: FILTER_MIN_LEN })
+compose.filter([...(NEAR ? ["lines_buildings_ring"] : []), "lines_roads_outlines", "lines_roads_seams", "lines_aeroway", "lines_piers", "lines_dock_ring"], { minLength: FILTER_MIN_LEN })
 compose.simplify(cityAndRoutes, SIMPLIFY_TOL)
 compose.orient(fillLayers, { direction: FILL_ORIENT, splitReversals: true })
 compose.linesort({ except: ["lines_labels"] })
