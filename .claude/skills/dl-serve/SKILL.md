@@ -9,8 +9,8 @@ description: Run draw.land locally for the user to look at — the draw.land web
 
 1. Rebuild the binary when engine code changed: `cargo build --release -p drawland-cli` (in `../drawland`).
 2. Screen maps (from `../drawland`):
-   - 1-bit: `./target/release/drawland serve configs/1-bit.js --port 8701`
-   - terminal: `./target/release/drawland serve configs/terminal.js --port 8702`
+   - 1-bit: `./target/release/drawland serve bit-part --port 8701`
+   - terminal: `./target/release/drawland serve character-actor --port 8702`
    Each offers the other screen styles beside it (style menu).
 3. The web page (from `../drawland-web/web`), after `./web/build-wasm.sh` if the engine changed:
    `npx vite --port 5173 --strictPort --host 127.0.0.1`
@@ -21,5 +21,5 @@ description: Run draw.land locally for the user to look at — the draw.land web
 ## Notes
 
 - If a port is taken by a process you did not start, say so and do not kill it.
-- `drawland term configs/terminal.js` is the same map inside a terminal (the user runs it; it needs a TTY).
+- `drawland term character-actor` is the same map inside a terminal (the user runs it; it needs a TTY).
 - For a phone check, emulate with Chrome's DevTools protocol (390×844 @3x, touch); WebGL needs `--use-angle=swiftshader --enable-unsafe-swiftshader`.

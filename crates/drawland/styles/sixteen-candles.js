@@ -1,21 +1,37 @@
-// 1-bit night: the day's plan with the lights out, drawn as the day is and
-// written inverted (`invert`): the ground black, buildings in a fine grain
-// of lit windows, streets and shores in white lines, the sea in white
-// waves, main roads dark between light edges, names white. The day is
-// `1-bit.js`.
-// `drawland configs/1-bit-night.js -o map.png`.
-title("1-bit night")
+// Sixteen Candles, 16 colours: the 1-bit map in an EGA screen's sixteen colours (800 × 480),
+// every pixel one of them, as a PC drew maps in 1985: the sea blue with
+// darker waves, parks green and stippled, buildings grey blocks, the main
+// roads yellow between black edges, railways red. Written as an indexed
+// PNG; `/pixel` and `drawland term` move it.
+// `drawland sixteen-candles -o map.png`.
+title("Sixteen Candles")
 
 // ---------------------------------------------------------------------------
 // 1. PARAMETERS & STYLE PALETTE
 // ---------------------------------------------------------------------------
+
+// EGA's sixteen by name, the paper first and the ink second.
+const EGA = {
+  white: "#ffffff", black: "#000000", blue: "#0000aa", green: "#00aa00",
+  cyan: "#00aaaa", red: "#aa0000", magenta: "#aa00aa", brown: "#aa5500",
+  grey: "#aaaaaa", darkGrey: "#555555", lightBlue: "#5555ff", lightGreen: "#55ff55",
+  lightCyan: "#55ffff", lightRed: "#ff5555", lightMagenta: "#ff55ff", yellow: "#ffff55",
+}
 
 output({
   lat: 45.4375,
   lng: 12.3358,
   scale: "3m", // the ground one pixel spans
   projection: "webmercator",
-  screen: { kind: "bitmap", width: "800px", height: "480px", invert: true },
+  // EGA's sixteen, in the order of `EGA` above (written out, so the
+  // output stays a literal the editor's card can move).
+  screen: {
+    kind: "bitmap", width: "800px", height: "480px",
+    palette: [
+      "#ffffff", "#000000", "#0000aa", "#00aa00", "#00aaaa", "#aa0000", "#aa00aa", "#aa5500",
+      "#aaaaaa", "#555555", "#5555ff", "#55ff55", "#55ffff", "#ff5555", "#ff55ff", "#ffff55",
+    ],
+  },
 })
 
 const MAJOR = ["motorway", "trunk", "primary", "secondary"]
@@ -47,29 +63,24 @@ const streetNames = features.where(features.tiles("road_names"), { class: NAMED 
 // 3. PAINT, bottom first
 // ---------------------------------------------------------------------------
 
-paint({ id: "water", from: water, fill: { pattern: "waves" } })
+paint({ id: "sea", from: water, fill: { pattern: "solid", ink: EGA.lightBlue } })
+paint({ id: "waves", from: water, fill: { pattern: "waves", ink: EGA.blue, opaque: false } })
+paint({ id: "shore", from: lines.rings(water), line: { ink: EGA.blue } })
+paint({ id: "canals", from: canals, line: { ink: EGA.blue }, halo: 1 })
+paint({ id: "grass", from: parks, fill: { pattern: "solid", ink: EGA.lightGreen } })
 // Parks only from a town across: farther, a region's woods and fields were
 // seconds of every scene.
-paint({ id: "parks", from: parks, minzoom: 10, fill: { pattern: "stipple" } })
-// The shore and the rivers over the parks: a stipple lays its paper too, and
-// where a shore's pixels fall on the land's side it broke the line.
-paint({ id: "shore", from: lines.rings(water) })
-paint({ id: "canals", from: canals, halo: 1 })
-// Inverted, a dot of ink is a lit window.
-paint({ id: "buildings", from: buildings, fill: { pattern: "dots" } })
+paint({ id: "parks", from: parks, minzoom: 10, fill: { pattern: "stipple", ink: EGA.green, opaque: false } })
+paint({ id: "buildings", from: buildings, fill: { pattern: "solid", ink: EGA.darkGrey } })
 // Streets only from a town's width, railways from a region's.
 paint({ id: "streets", from: minor, minzoom: 12, halo: 1 })
-paint({ id: "rail", from: rail, minzoom: 9, line: { dash: [4, 2] }, halo: 1 })
-// Near (from zoom 11, about a town across the screen) the main roads are
-// cased: a line two pixels wider under each, the road over it. Farther out
-// a cased road is wider than the ground it stands for and the network turns
-// to a tangle, so each is a single line, and only the larger classes as the
-// map widens: motorways from the start, trunks from zoom 6, the rest from 8.
+paint({ id: "rail", from: rail, minzoom: 9, line: { dash: [4, 2], ink: EGA.red }, halo: 1 })
+// Near, the main roads yellow between black edges; far, single lines by class.
 paint({ id: "road_edges", from: major, minzoom: 11, line: { width: 5 }, halo: 1 })
-paint({ id: "roads", from: major, minzoom: 11, line: { width: 3, ink: "white" } })
-paint({ id: "arterials_far", from: arterials, minzoom: 8, maxzoom: 11, halo: 1 })
-paint({ id: "trunks_far", from: trunks, minzoom: 6, maxzoom: 11, halo: 1 })
-paint({ id: "motorways_far", from: motorways, maxzoom: 11, halo: 1 })
+paint({ id: "roads", from: major, minzoom: 11, line: { width: 3, ink: EGA.yellow } })
+paint({ id: "arterials_far", from: arterials, minzoom: 8, maxzoom: 11, line: { ink: EGA.brown }, halo: 1 })
+paint({ id: "trunks_far", from: trunks, minzoom: 6, maxzoom: 11, line: { ink: EGA.lightRed }, halo: 1 })
+paint({ id: "motorways_far", from: motorways, maxzoom: 11, line: { ink: EGA.red }, halo: 1 })
 
 // The names in a hierarchy, by the zoom and what is named (Mapbox
 // expressions, as a web map's style writes them): from far, the oceans

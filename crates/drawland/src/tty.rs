@@ -29,14 +29,12 @@ use std::time::Instant;
 
 /// The styles `drawland term` opens without a profile, night first: text
 /// and 1-bit (a bitmap shown in Braille).
-const BUILT_IN: [(&str, &str); 6] = [
-    ("night.js", include_str!("../term/night.js")),
-    ("day.js", include_str!("../term/day.js")),
-    ("ascii.js", include_str!("../term/ascii.js")),
-    ("1-bit.js", include_str!("../term/1-bit.js")),
-    ("1-bit-night.js", include_str!("../term/1-bit-night.js")),
-    ("16-colour.js", include_str!("../term/16-colour.js")),
-];
+const TERM_STYLES: [&str; 6] = ["character-actor", "day-job", "green-screen", "bit-part", "lights-out", "sixteen-candles"];
+
+/// Whether `name` is one of the screen styles `drawland term` opens.
+pub(crate) fn is_term_style(name: &str) -> bool {
+    TERM_STYLES.contains(&name)
+}
 
 /// The built-in styles written into `<cache>/term` (afresh each time, so an
 /// edit made with `e` lasts till the next start), and the night's path.
@@ -46,17 +44,18 @@ pub(crate) fn built_in(cache: &Path) -> Result<PathBuf, String> {
     // A style no longer built in goes, or it would still be offered.
     for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
         let name = entry.file_name();
-        if name.to_str().is_some_and(|n| n.ends_with(".js") && !BUILT_IN.iter().any(|(b, _)| *b == n)) {
+        if name.to_str().is_some_and(|n| n.strip_suffix(".js").is_some_and(|n| !TERM_STYLES.contains(&n))) {
             let _ = std::fs::remove_file(entry.path());
         }
     }
-    for (name, text) in BUILT_IN {
-        let path = dir.join(name);
+    for name in TERM_STYLES {
+        let text = crate::styles::built_in(name).expect("a built-in style");
+        let path = dir.join(format!("{name}.js"));
         if std::fs::read_to_string(&path).ok().as_deref() != Some(text) {
             std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
         }
     }
-    Ok(dir.join(BUILT_IN[0].0))
+    Ok(dir.join(format!("{}.js", TERM_STYLES[0])))
 }
 
 /// What the map's thread is asked: a scene round `view`, or its globe.

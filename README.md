@@ -119,15 +119,19 @@ Full documentation for the command line, Python, Node and Rust:
 ```bash
 cargo install drawland-cli        # or: pip install drawland · npm install -g drawland
 drawland postcard --address "Piazza Maggiore, Bologna" -o map.svg
-drawland city-grain.js --lat 37.8771 --lng -122.2562 -o berkeley.svg
+drawland city-grain --lat 37.8771 --lng -122.2562 -o berkeley.svg
+drawland styles                   # the built-in styles
 ```
 
 With no profile it draws the postcard, an example built in
 ([crates/drawland/postcard.js](https://github.com/piLeoni/drawland/blob/main/crates/drawland/postcard.js)).
+The draw.land gallery's styles are built in too, by name: their scripts are
+in [`styles/`](styles), the same files the web page runs, to read, copy and
+build on.
 
 | Argument | Does |
 |---|---|
-| `profile` | A profile script (`.js`, `.ts`) or a saved graph (`.json`); default `postcard`, the example built in |
+| `profile` | A profile script (`.js`, `.ts`), a saved graph (`.json`), or a built-in style by name (`city-grain`; `drawland styles` lists them); default `postcard` |
 | `--address` / `--lat --lng` | Where; overrides the profile's `output({...})` |
 | `--dump-graph` | Print the graph the profile builds, as JSON, and stop |
 | `-o` | Output SVG (default `map.svg`); for a screen profile `.png`, `.pbm`, `.txt`, `.ans`, `.html`, or `-` for the terminal |
@@ -310,8 +314,8 @@ data: heights and the like come back as features with tags
 
 A profile can draw another place into a rectangle of its page in a style
 named by its script: `view({ id, at, size, lat, lng, scale }, "city-grain")`
-reads `city-grain.js` (or `.ts`) beside the profile, from JavaScript, Python
-or Node alike.
+reads `city-grain.js` (or `.ts`) beside the profile, else the built-in style
+of that name, from JavaScript, Python or Node alike.
 
 `crates/drawland-script/drawland.d.ts` is the library's exact description: an
 editor that knows TypeScript autocompletes and type-checks a profile against
@@ -376,18 +380,18 @@ in a `paint`, or `px` on paper. The unit tells which medium a style is for.
 A bitmap can have up to sixteen colours instead of one bit:
 `screen: { kind: "bitmap", …, palette: ["#ffffff", "#000000", "#0000aa", …] }`,
 the paper first and the ink second, and any `ink` one of them
-(`configs/16-colour.js` is EGA's sixteen). Any screen can also go back to
+(`sixteen-candles` is EGA's sixteen). Any screen can also go back to
 paper: `-o map.svg` writes it for the pen, its pixels as strokes along their
 rows and its characters in a single-line font, a pen for each colour.
 
 ```bash
-drawland configs/1-bit.js -o venice.png              # a 1-bit PNG (or .pbm)
-drawland configs/terminal-ascii.js -o chicago.svg    # the ASCII map for the plotter
-drawland configs/terminal.js -o -                    # straight to the terminal (or .ans, .txt, .html, .png)
+drawland bit-part -o venice.png                      # a 1-bit PNG (or .pbm)
+drawland green-screen -o chicago.svg                 # the ASCII map for the plotter
+drawland character-actor -o -                        # straight to the terminal (or .ans, .txt, .html, .png)
 drawland term                                        # the map in this terminal, the screen styles built in: arrows move, + and - zoom, / searches, q quits
-drawland term configs/1-bit.js --address "Rialto, Venezia"   # any screen profile, a bitmap in Braille
-drawland serve configs/1-bit.js --port 8701          # the map in a web page, moved live: drag, wheel, pixel ×1–×8
-drawland serve configs/terminal.js --port 8702       # the same for text cells, side by side
+drawland term bit-part --address "Rialto, Venezia"   # any screen style or profile, a bitmap in Braille
+drawland serve bit-part --port 8701                  # the map in a web page, moved live: drag, wheel, pixel ×1–×8
+drawland serve character-actor --port 8702           # the same for text cells, side by side
 ```
 
 Moving, a screen has its interface drawn in its own pixels or characters: a
@@ -395,7 +399,7 @@ bar with the style and theme menus, and a column with a search for a place
 (`/`, Nominatim) and the map's place, scale, style and names (`s` style, `t`
 theme, `n` names, `p` the column, `e` edits the style).
 
-| `configs/1-bit.js` (800 × 480) | `configs/terminal.js` (120 × 44 cells) |
+| `bit-part` (800 × 480) | `character-actor` (120 × 44 cells) |
 |---|---|
 | ![Venice in 1 bit](docs/gallery/screen-1-bit.png) | ![Hollywood in a terminal](docs/gallery/screen-terminal.png) |
 
@@ -411,6 +415,7 @@ theme, `n` names, `p` the column, `e` edits the style).
 | `crates/drawland` | The library that draws a map: the script, the downloads and cache, the engine; the command line's code |
 | `crates/drawland-cli` | The `drawland` binary |
 | `bindings/python`, `bindings/node` | `pip install drawland`, `npm install drawland` |
+| `styles/` | The draw.land gallery's styles, built into the command line and the packages, run by the web page (a link to `crates/drawland/styles/`) |
 | `configs/` | Example profiles |
 | `docs/gallery/` | The README's pictures (drawn by the CLI from draw.land's styles) |
 | `docs/architecture/` | Architecture index for contributors and coding agents (`AGENTS.md`) |

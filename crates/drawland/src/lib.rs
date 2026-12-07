@@ -21,7 +21,7 @@ mod fonts;
 mod http;
 mod term;
 mod serve;
-mod styles;
+pub mod styles;
 mod tty;
 
 pub use drawland_core;
@@ -636,7 +636,7 @@ fn evaluate(
 }
 
 /// The styles a view names, read beside the profile: `name.js`, or
-/// `name.ts` (its types taken out).
+/// `name.ts` (its types taken out); else the built-in style of that name.
 pub fn styles_in(dir: &Path) -> drawland_script::Styles {
     let dir = dir.to_path_buf();
     Rc::new(move |name: &str| {
@@ -645,7 +645,10 @@ pub fn styles_in(dir: &Path) -> drawland_script::Styles {
         match (std::fs::read_to_string(&js), std::fs::read_to_string(&ts)) {
             (Ok(source), _) => Ok(source),
             (Err(_), Ok(source)) => drawland_script::strip_types(&source).map_err(|e| format!("{}: {e}", ts.display())),
-            (Err(e), Err(_)) => Err(format!("{}: {e}", js.display())),
+            (Err(e), Err(_)) => match styles::built_in(name) {
+                Some(source) => Ok(source.to_string()),
+                None => Err(format!("{}: {e}, and no built-in style is called {name:?} (`drawland styles` lists them)", js.display())),
+            },
         }
     })
 }

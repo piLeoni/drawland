@@ -179,15 +179,18 @@ pub struct Style {
 /// The screen a script's text asks for, by a look at its `screen: { kind }`
 /// without running it.
 pub fn screen_kind(text: &str) -> Option<ScreenKind> {
-    let at = text.find("screen:")?;
-    let rest = &text[at..text.len().min(at + 200)];
-    if rest.contains("\"text\"") || rest.contains("'text'") {
-        Some(ScreenKind::Text)
-    } else if rest.contains("\"bitmap\"") || rest.contains("'bitmap'") {
-        Some(ScreenKind::Bitmap)
-    } else {
-        None
-    }
+    // Each `screen:` in turn: a comment's ("a 1-bit screen: the map") says nothing.
+    text.match_indices("screen:").find_map(|(at, _)| {
+        let rest = &text[at..text.len().min(at + 200)];
+        let rest = &rest[..rest.find('}').unwrap_or(rest.len())];
+        if rest.contains("\"text\"") || rest.contains("'text'") {
+            Some(ScreenKind::Text)
+        } else if rest.contains("\"bitmap\"") || rest.contains("'bitmap'") {
+            Some(ScreenKind::Bitmap)
+        } else {
+            None
+        }
+    })
 }
 
 /// Which host draws the interface.

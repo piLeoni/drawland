@@ -1,11 +1,10 @@
-// 1-bit day: the map in black and white pixels, every pixel one or the other
-// (800 × 480). Buildings solid black, like Nolli's plan of Rome, so the
-// streets are the white between them; water in waves, parks stippled;
-// main roads white between black edges; names in a pixel
-// font, each with a pixel of clear screen round its letters. The night is
-// `1-bit-night.js`.
-// `drawland configs/1-bit.js -o map.png`.
-title("1-bit day")
+// Lights Out, 1 bit by night: the day's plan with the lights out, drawn as the day is and
+// written inverted (`invert`): the ground black, buildings in a fine grain
+// of lit windows, streets and shores in white lines, the sea in white
+// waves, main roads dark between light edges, names white. The day is
+// `bit-part`.
+// `drawland lights-out -o map.png`.
+title("Lights Out")
 
 // ---------------------------------------------------------------------------
 // 1. PARAMETERS & STYLE PALETTE
@@ -16,7 +15,7 @@ output({
   lng: 12.3358,
   scale: "3m", // the ground one pixel spans
   projection: "webmercator",
-  screen: { kind: "bitmap", width: "800px", height: "480px" },
+  screen: { kind: "bitmap", width: "800px", height: "480px", invert: true },
 })
 
 const MAJOR = ["motorway", "trunk", "primary", "secondary"]
@@ -56,7 +55,8 @@ paint({ id: "parks", from: parks, minzoom: 10, fill: { pattern: "stipple" } })
 // where a shore's pixels fall on the land's side it broke the line.
 paint({ id: "shore", from: lines.rings(water) })
 paint({ id: "canals", from: canals, halo: 1 })
-paint({ id: "buildings", from: buildings, fill: { pattern: "solid" } })
+// Inverted, a dot of ink is a lit window.
+paint({ id: "buildings", from: buildings, fill: { pattern: "dots" } })
 // Streets only from a town's width, railways from a region's.
 paint({ id: "streets", from: minor, minzoom: 12, halo: 1 })
 paint({ id: "rail", from: rail, minzoom: 9, line: { dash: [4, 2] }, halo: 1 })

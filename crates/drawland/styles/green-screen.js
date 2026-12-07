@@ -1,10 +1,10 @@
-// Terminal ASCII: the map in plain ASCII on a green phosphor screen, as an
+// Green Screen, plain ASCII: the map in plain ASCII on a green phosphor screen, as an
 // old terminal would draw it. Water a tilde every cell (so the land, blank,
 // stands out of it), buildings in hashes, roads in `- | / \ +`, names in
 // capitals for places. No Braille, no box drawing: it reads on any
 // terminal, in any font.
 // Built into `drawland term` as `ascii`.
-title("Terminal ASCII")
+title("Green Screen")
 
 // ---------------------------------------------------------------------------
 // 1. PARAMETERS & STYLE PALETTE

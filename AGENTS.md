@@ -31,7 +31,12 @@ Do **not** load every architecture file for small edits. Do **not** treat `refer
 | `drawland-cli` | The `drawland` binary (`main` over `drawland::cli::run`) |
 | `bindings/python`, `bindings/node` | `pip install drawland`, `npm install drawland`: thin wrappers over the `drawland` crate |
 
-Example profiles: `configs/`; the built-in default: `crates/drawland/postcard.js`. The web page's presets are not here.
+Example profiles: `configs/`; the built-in default: `crates/drawland/postcard.js`.
+The built-in styles: `crates/drawland/styles/` (linked as `styles/`), the
+draw.land gallery's: the one copy, run by the command line (`drawland
+city-grain`, `view(…, "city-grain")`), the packages and the web page, which
+reads them from this checkout. A change to one is checked here
+(`cargo test -p drawland` runs them all) and in the web page's presets check.
 
 ## Maintenance (substantial tasks)
 

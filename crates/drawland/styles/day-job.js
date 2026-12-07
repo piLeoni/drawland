@@ -1,49 +1,48 @@
-// Terminal night: the map as character cells in colour (the day is
-// `day.js`). Water in tilde waves on deep blue, buildings in quarter blocks
-// (the streets show between them), main roads in box drawing joined where
-// they cross, the rest in Braille, the names a letter a cell. Built into
-// `drawland term`, which moves round it; `drawland configs/terminal.js -o -`
-// prints it.
-title("Terminal night")
+// Day Job, a terminal by day: the night's map (`character-actor`) in daylight, on paper:
+// ink-blue waves on a pale sea, the land green, buildings in warm grey blocks, roads in
+// ochre, names dark. Built into `drawland term` beside the night;
+// `drawland day-job -o -` prints it.
+title("Day Job")
 
 // ---------------------------------------------------------------------------
 // 1. PARAMETERS & STYLE PALETTE
 // ---------------------------------------------------------------------------
 
 output({
-  lat: 34.1016,
-  lng: -118.3267, // Hollywood
+  lat: 40.7549,
+  lng: -73.984, // Midtown Manhattan
   scale: "8m", // the ground one character spans (a row, twice that)
   projection: "webmercator",
   screen: { kind: "text", width: "120ch", height: "44ch" },
 })
 
 const INK = {
-  land: "#14161b",
-  sea: "#0a2240",
-  wave: "#3d7fc4",
-  canal: "#4a90d9",
-  park: "#11301b",
-  hill: "#1f1d17",
-  highland: "#29251c",
-  mountain: "#332c20",
-  ridge: "#75664b",
-  peak: "#b8a27a",
-  wood: "#0f2616",
-  sand: "#c2a35e",
-  marsh: "#3f8f80",
-  ice: "#c9d6e2",
-  leaf: "#4caf5c",
-  building: "#2c313b",
-  street: "#9aa0ab",
-  road: "#e2c15a",
-  rail: "#b07cd8",
+  land: "#d3e3b8",
+  sea: "#d4e3ee",
+  wave: "#4f7fae",
+  canal: "#3f78b5",
+  park: "#dfead2",
+  hill: "#e3dfb5",
+  highland: "#d8c99c",
+  mountain: "#cbb68a",
+  ridge: "#a08a5c",
+  peak: "#7a5a2e",
+  wood: "#c4dba9",
+  sand: "#b39556",
+  sandGround: "#efe3b8",
+  marsh: "#4f8f9a",
+  ice: "#f4f8fb",
+  leaf: "#5a8f45",
+  building: "#c9c1b2",
+  street: "#8c8a84",
+  road: "#b8741a",
+  rail: "#8a5cb8",
   // A street's name: under the places'.
-  streetName: "#a9aeb8",
+  streetName: "#6e6c66",
   // A quarter's name: the place's colour, quieter.
-  quarter: "#c9a35a",
-  place: "#ffcc66",
-  waterName: "#86b8ff",
+  quarter: "#7a5a3a",
+  place: "#a8361a",
+  waterName: "#2b5f96",
 }
 
 /** @type {string[]} */
@@ -97,10 +96,10 @@ paint({ id: "land", from: page.frame, fill: { background: INK.land } })
 paint({ id: "hills", from: hills, maxzoom: 7, fill: { background: INK.hill } })
 paint({ id: "highlands", from: highlands, maxzoom: 7, fill: { chars: ["^   ", "  ^ "], color: INK.ridge, background: INK.highland } })
 paint({ id: "mountains", from: mountains, maxzoom: 7, fill: { chars: ["^ ", " ^"], color: INK.peak, background: INK.mountain } })
-paint({ id: "sand", from: sand, fill: { chars: [".   ", "  . "], color: INK.sand } })
+paint({ id: "sand", from: sand, fill: { chars: [".   ", "  . "], color: INK.sand, background: INK.sandGround } })
 paint({ id: "marsh", from: marsh, fill: { chars: ["_  ", "  _"], color: INK.marsh } })
 paint({ id: "woods", from: woods, fill: { chars: ["♣ ", "  ♣ "], color: INK.leaf, background: INK.wood } })
-paint({ id: "glaciers", from: ice, fill: { chars: ["·  ", "  · "], color: INK.ice, background: INK.highland } })
+paint({ id: "glaciers", from: ice, fill: { chars: " ", background: INK.ice } })
 paint({ id: "water", from: water, fill: { chars: WAVES, color: INK.wave, background: INK.sea } })
 paint({ id: "canals", from: canals, minzoom: 6, line: { color: INK.canal } })
 paint({ id: "streams", from: streams, minzoom: 8, line: { color: INK.canal } })
