@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 
 /// The built-in styles by name (`drawland city-grain`, `view({ … }, "city-grain")`):
 /// the draw.land gallery's, in `styles/`.
-pub const BUILT_IN: [(&str, &str); 23] = [
+pub const BUILT_IN: [(&str, &str); 24] = [
+    ("afghan-rug", include_str!("../styles/afghan-rug.js")),
     ("beton-brut", include_str!("../styles/beton-brut.js")),
     ("bit-part", include_str!("../styles/bit-part.js")),
     ("character-actor", include_str!("../styles/character-actor.js")),
