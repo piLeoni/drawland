@@ -10,6 +10,9 @@ pub struct Selector {
     pub any: Vec<(String, TagMatch)>,
     pub except: Vec<(String, TagMatch)>,
     pub underground: bool,
+    /// From Overpass even when the vector tiles hold it (`slowOverpass`).
+    #[serde(default)]
+    pub slow_overpass: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]

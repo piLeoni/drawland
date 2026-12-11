@@ -895,7 +895,21 @@ fn eval_op<'a>(
         Op::TileSelect(t) => {
             let mut at: Vec<usize> = crate::tiles::layers_kept(&t.filter).filter_map(|l| features.by_layer.get(l)).flatten().copied().collect();
             at.sort_unstable();
-            Value::Features(at.into_iter().map(|i| &features.tiles[i]).filter(|f| crate::tiles::keeps(&t.filter, f)).cloned().collect())
+            let kept = at.into_iter().map(|i| &features.tiles[i]).filter(|f| crate::tiles::keeps(&t.filter, f));
+            Value::Features(match &t.osm {
+                None => kept.cloned().collect(),
+                // Read for `features.osm`: each feature is given the OSM tag it answers.
+                Some(osm) => kept
+                    .chain(osm.rest.iter().flat_map(|rest| features.osm.iter().filter(|f| rest.keeps(f))))
+                    .map(|f| {
+                        let mut g = f.clone();
+                        for r in osm.rules.iter().filter(|r| crate::tiles::keeps(&r.filter, f)) {
+                            g.tags.entry(r.key.clone()).or_insert_with(|| r.value.clone());
+                        }
+                        g
+                    })
+                    .collect(),
+            })
         }
         Op::DataSelect(source @ (crate::grammar::DataSource::Url(_) | crate::grammar::DataSource::Json(_))) => {
             Value::Features(features.data.get(&data_key(source)).cloned().unwrap_or_default())
@@ -1974,7 +1988,7 @@ mod tests {
     fn polygons_only_filled_or_cut_are_left_unmerged() {
         let grammar = from_yaml(
             "output: { screen: { kind: bitmap, width: 40, height: 20 } }\n\
-             $features:\n  b: { osm_select: { building: yes } }\n\
+             $features:\n  b: { osm_select: { building: yes, slowOverpass: true } }\n\
              $areas:\n  page: { engine_frame: {} }\n  filled: { tools_polygons: $features.b }\n  cut: { tools_polygons: $features.b }\n  \
              rest: { tools_difference: { base: $areas.page, cut: [$areas.cut] } }\n\
              paint:\n  - { id: filled, from: $areas.filled, fill: { pattern: solid } }\n  - { id: cut, from: $areas.cut, fill: { pattern: solid } }\n  \

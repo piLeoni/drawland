@@ -281,7 +281,8 @@ editor, and draw it here, anywhere.
 
 ## What a profile can do
 
-- **Map data**: vector tiles (OpenFreeMap), any Overpass query, GeoJSON and
+- **Map data**: vector tiles (OpenFreeMap), any OSM tag (`features.osm`, from
+  the tiles when they hold it, else Overpass), GeoJSON and
   plain JSON from a file or a live URL, elevation and depth as contours,
   soundings or bands.
 - **Patterns**: every [penfill](https://github.com/piLeoni/penfill) fill

@@ -848,10 +848,30 @@ interface Roads {
   readonly rails: Lines
 }
 
+/** How `features.osm` reads its features. */
+interface OsmOptions {
+  /**
+   * From Overpass even when the vector tiles hold it: every tag OSM has, and
+   * the shapes as mapped rather than simplified for a web map at zoom 14.
+   * Slow: minutes, or no answer at all from a busy server.
+   */
+  slowOverpass?: boolean
+}
+
 /** Map data to build from. */
 declare const features: {
-  /** OSM features with any of these tags, from Overpass. */
-  osm(tags: Tags): Features
+  /**
+   * OSM features with any of these tags: `features.osm({ natural: "peak" })`.
+   * What the vector tiles hold is read from them, fast, and each feature
+   * keeps the tag it was asked by (`natural=peak`), so `features.where` and
+   * label rules read it as OSM: peaks, volcanoes and saddles, water, places
+   * (`place: "town"`…), rivers, streams and canals, buildings. The rest goes
+   * to Overpass, which can take minutes or fail; so does the whole selection
+   * when the script then reads a tag the tiles lack (`prominence`,
+   * `building:levels`). The check and the download say which. For only what
+   * the tiles hold, `features.tiles` names their layers directly.
+   */
+  osm(tags: Tags, options?: OsmOptions): Features
   /** Features from OpenFreeMap's vector tiles: presets (`"buildings"`) or rules (`"landcover:park,garden"`). No Overpass. */
   tiles(...items: (TilePreset | TilePreset[])[]): Features
   /**

@@ -240,7 +240,22 @@ impl Graph {
         match name {
             "features.osm" => {
                 let tags = self.object(at(args, 0), "features.osm")?.clone();
-                self.new_features(json!({ "osm_select": Arg::Map(tags).to_json() }))
+                let mut body = Arg::Map(tags).to_json();
+                match at(args, 1) {
+                    None => {}
+                    Some(Arg::Map(o)) => {
+                        for (k, v) in o.0.iter() {
+                            match (k.as_str(), v) {
+                                ("slowOverpass", Arg::Bool(b)) => {
+                                    body["slowOverpass"] = json!(b);
+                                }
+                                _ => return self.fail(format!("features.osm: the options are {{ slowOverpass }}, not {k}")),
+                            }
+                        }
+                    }
+                    other => return self.fail(format!("features.osm: the options are an object, got {}", describe(other))),
+                }
+                self.new_features(json!({ "osm_select": body }))
             }
             "features.tiles" => {
                 let flat: Vec<Arg> = args.iter().flat_map(|a| match a {

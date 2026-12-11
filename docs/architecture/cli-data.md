@@ -38,6 +38,8 @@ The `drawland` crate (`crates/drawland`) is the host in this repository: geocodi
 
 `osm.rs` — parse Overpass JSON into `Feature`, tag matching via `select.rs`.
 
+`osm_tiles.rs` — `features.osm` from the vector tiles when they hold it. A `osm_select` whose tags have a tile rule in its table (`natural=peak` → `mountain_peak:peak`, places, water, rivers, buildings) is parsed as a `tiles_select` carrying the selection (`TileSelect::osm`); each feature it keeps is given the OSM tag it answers, so `features.where` and label rules written for OSM read it. Tags with no tile rule stay a `rest` selector, read from Overpass and added to the same set. After the whole graph is built, `settle` puts a selection back on Overpass whole when what reads its features (a `tools_where` chain, a label rule or text key, a paint filter) asks for a tag the tile layer lacks, or a module reads it. `slowOverpass: true` (in `osm_select`) skips all of it. `Grammar::overpass_selections` lists what still goes to Overpass and why; the CLI logs each as a warning under `download`. `osm_keys` and `tile_selectors` read the ops as rewritten, so hosts need nothing else.
+
 `osm_cache.rs` — request shaping: padded ground, cache keys, what a stored reply must cover. The same rules serve any host's cache.
 
 HTTP: `crates/drawland/src/http.rs`. Policy constants (endpoints, timeouts) live in `output.rs`, for every host.

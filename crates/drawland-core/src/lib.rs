@@ -17,6 +17,7 @@ pub mod optimize;
 pub mod ortho;
 pub mod osm;
 pub mod osm_cache;
+pub mod osm_tiles;
 pub mod output;
 pub mod paint;
 pub mod profile;

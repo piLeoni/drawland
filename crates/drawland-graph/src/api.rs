@@ -226,9 +226,16 @@ impl FeaturesApi<'_> {
     pub fn tiles(self, items: &[&str]) -> Result<Features> {
         self.0.call("features.tiles", &[list(items)]).map(Features::of)
     }
-    /// OpenStreetMap through Overpass: `{ leisure: "park" }`.
+    /// OpenStreetMap features with these tags, `{ natural: "peak" }`: from
+    /// the vector tiles when they hold them, else from Overpass.
     pub fn osm(self, tags: Obj) -> Result<Features> {
         self.0.call("features.osm", &[Arg::Map(tags)]).map(Features::of)
+    }
+    /// From Overpass even when the vector tiles hold them (`slowOverpass`).
+    pub fn osm_slow_overpass(self, tags: Obj) -> Result<Features> {
+        let mut options = Obj::new();
+        options.set("slowOverpass", Arg::Bool(true));
+        self.0.call("features.osm", &[Arg::Map(tags), Arg::Map(options)]).map(Features::of)
     }
     /// A GeoJSON dataset: a URL, a file beside the profile, or inline GeoJSON.
     pub fn geojson(self, source: impl Into<Arg>) -> Result<Features> {

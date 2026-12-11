@@ -566,6 +566,9 @@ impl Drawer {
         let osm = if keys.is_empty() {
             None
         } else {
+            for (tags, why) in grammar.overpass_selections() {
+                download.log(Level::Warn, &format!("features.osm {tags}: {why}, so from Overpass, which can take minutes or fail"));
+            }
             let json = self.http.overpass(output, &keys, &download)?;
             let task = download.child("read", "read OSM", 0, "");
             let keys: Vec<&str> = keys.iter().map(String::as_str).collect();

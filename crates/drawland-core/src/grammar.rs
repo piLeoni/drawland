@@ -111,6 +111,9 @@ pub struct TileSelect {
     /// As written.
     pub items: Vec<String>,
     pub filter: terramask::Filter,
+    /// Written as `features.osm` and read from the tiles instead: the
+    /// selection, and the OSM tag each feature kept is given.
+    pub osm: Option<crate::osm_tiles::OsmAsTiles>,
 }
 
 /// Where a `data_select` reads its features.
@@ -886,6 +889,9 @@ impl Grammar {
         for def in defs {
             match &def.op {
                 Op::Select(sel) => sel.keys().for_each(|k| add(&mut keys, k)),
+                Op::TileSelect(TileSelect { osm: Some(crate::osm_tiles::OsmAsTiles { rest: Some(rest), .. }), .. }) => {
+                    rest.keys().for_each(|k| add(&mut keys, k))
+                }
                 Op::Module(Module { name, from: None, .. }) => {
                     crate::themes::osm_keys(name).iter().for_each(|k| add(&mut keys, k))
                 }
@@ -893,6 +899,13 @@ impl Grammar {
             }
         }
         keys
+    }
+
+    /// What goes to Overpass, which is slow: each `features.osm` (or the
+    /// part of one) the vector tiles do not answer, its tags written
+    /// `key=value`, and why. See [`crate::osm_tiles`].
+    pub fn overpass_selections(&self) -> Vec<(String, String)> {
+        crate::osm_tiles::overpass(self)
     }
 
     /// Every `tiles_select` item: what to read from the vector tiles.
@@ -1305,7 +1318,8 @@ fn build(raw: Raw) -> Result<Grammar, GrammarError> {
         .collect::<Result<Vec<_>, GrammarError>>()?;
     let mut output = raw.output;
     output.fit_screen().map_err(GrammarError::Invalid)?;
-    let grammar = Grammar { title: raw.title, output, sections, draw, compose, paint, views };
+    let mut grammar = Grammar { title: raw.title, output, sections, draw, compose, paint, views };
+    crate::osm_tiles::settle(&mut grammar);
     validate(&grammar)?;
     Ok(grammar)
 }
@@ -1388,7 +1402,18 @@ fn parse_op(raw: RawOp, section: Section) -> Result<Op, GrammarError> {
     }
     let _ = target;
     let op = match key.as_str() {
-        "osm_select" => Op::Select(parse_selector(&value)?),
+        "osm_select" => {
+            let sel = parse_selector(&value)?;
+            match crate::osm_tiles::redirect(&sel) {
+                Some(osm) => {
+                    let items = osm.items();
+                    let filter = terramask::Filter::parse(&items)
+                        .map_err(|e| GrammarError::Invalid(format!("osm_select: {e}")))?;
+                    Op::TileSelect(TileSelect { items, filter, osm: Some(osm) })
+                }
+                None => Op::Select(sel),
+            }
+        }
         "tiles_select" => Op::TileSelect(parse_tile_select(&value)?),
         "terrain_select" => {
             let t: crate::contours::TerrainSelect = json(&value, "terrain_select")?;
@@ -1948,7 +1973,7 @@ fn parse_tile_select(value: &Value) -> Result<TileSelect, GrammarError> {
         return Err(GrammarError::Invalid("tiles_select needs a preset or a layer:class rule".into()));
     }
     let filter = terramask::Filter::parse(&items).map_err(|e| GrammarError::Invalid(format!("tiles_select: {e}")))?;
-    Ok(TileSelect { items, filter })
+    Ok(TileSelect { items, filter, osm: None })
 }
 
 fn parse_where(value: &Value) -> Result<Where, GrammarError> {
@@ -1979,6 +2004,8 @@ fn parse_selector(value: &Value) -> Result<Selector, GrammarError> {
         except: BTreeMap<String, OneOrManyOrBool>,
         #[serde(default)]
         underground: bool,
+        #[serde(default, rename = "slowOverpass")]
+        slow_overpass: bool,
     }
     #[derive(Deserialize)]
     #[serde(untagged)]
@@ -2004,6 +2031,7 @@ fn parse_selector(value: &Value) -> Result<Selector, GrammarError> {
         any: raw.any.iter().map(|(k, v)| (k.clone(), v.to_match())).collect(),
         except: raw.except.iter().map(|(k, v)| (k.clone(), v.to_match())).collect(),
         underground: raw.underground,
+        slow_overpass: raw.slow_overpass,
     })
 }
 
@@ -2044,7 +2072,7 @@ pub fn op_to_json(op: &Op) -> Value {
         UnionRules::Ref(n) => Value::String(n.to_string()),
     };
     let (key, value) = match op {
-        Op::Select(sel) => {
+        Op::Select(sel) | Op::TileSelect(TileSelect { osm: Some(crate::osm_tiles::OsmAsTiles { selector: sel, .. }), .. }) => {
             let mut body: serde_json::Map<String, Value> =
                 sel.any.iter().map(|(k, m)| (k.clone(), tag_json(m))).collect();
             if !sel.except.is_empty() {
@@ -2052,6 +2080,9 @@ pub fn op_to_json(op: &Op) -> Value {
             }
             if sel.underground {
                 body.insert("underground".into(), Value::Bool(true));
+            }
+            if sel.slow_overpass {
+                body.insert("slowOverpass".into(), Value::Bool(true));
             }
             ("osm_select", Value::Object(body))
         }
