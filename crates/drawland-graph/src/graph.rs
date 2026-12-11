@@ -407,7 +407,10 @@ impl Builder {
             clip_default: self.clip.unwrap_or(Clip::Auto),
             optimize: self.optimize,
         };
-        let graph = Grammar { title: self.title, output, sections, draw: self.draw, compose, paint: self.paint, views: self.views };
+        let mut graph = Grammar { title: self.title, output, sections, draw: self.draw, compose, paint: self.paint, views: self.views };
+        // A `features.osm` read from the tiles whose features are then read by
+        // a tag the tiles lack goes back to Overpass: known only now, whole.
+        drawland_core::osm_tiles::settle(&mut graph);
         grammar::validate(&graph).map_err(|e| {
             let message = e.to_string();
             Error { at: find_at(&message), message, address: None }

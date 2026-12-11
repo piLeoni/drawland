@@ -1180,3 +1180,18 @@ fn paint_says_what_it_takes() {
     let e = err("output({ lat: 0, lng: 0 })\npaint({ id: 'x', from: page.frame, fill: { pattern: 'solid' } })\n");
     assert!(e.message.contains("give the output one"), "{}", e.message);
 }
+
+#[test]
+fn features_osm_reads_the_tiles_unless_a_tag_read_later_is_not_there() {
+    let source = |tag: &str| {
+        format!(
+            "const peaks = features.where(features.osm({{ natural: 'peak' }}), {{ {tag}: {{ min: 100 }} }})\n\
+             draw({{ id: 'p', from: lines.of(peaks) }})\n"
+        )
+    };
+    let tiles = evaluate(&source("ele")).unwrap();
+    assert!(tiles.osm_keys().is_empty(), "ele is in the tiles");
+    let overpass = evaluate(&source("prominence")).unwrap();
+    assert_eq!(overpass.osm_keys(), ["natural"], "prominence is not");
+    assert_eq!(overpass.overpass_selections()[0].1, "the script reads prominence, which the tiles lack");
+}
