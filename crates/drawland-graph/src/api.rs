@@ -231,7 +231,24 @@ impl FeaturesApi<'_> {
     pub fn osm(self, tags: Obj) -> Result<Features> {
         self.0.call("features.osm", &[Arg::Map(tags)]).map(Features::of)
     }
-    /// From Overpass even when the vector tiles hold them (`slowOverpass`).
+    /// From Overpass even when the vector tiles hold them (`slowOverpass`):
+    /// every tag OSM has, but slow.
+    ///
+    /// ```
+    /// use drawland_graph::{obj, Graph};
+    ///
+    /// let mut g = Graph::new(Some((50.688, 7.215)));
+    /// g.output(obj! { "scale" => "1:20000" })?;
+    /// let fast = g.features().osm(obj! { "natural" => "peak" })?;
+    /// let slow = g.features().osm_slow_overpass(obj! { "natural" => "peak" })?;
+    /// let (fast, slow) = (g.lines().of(&fast)?, g.lines().of(&slow)?);
+    /// g.draw(obj! { "id" => "fast", "from" => &fast })?;
+    /// g.draw(obj! { "id" => "slow", "from" => &slow })?;
+    /// let graph = g.finish()?;
+    /// assert_eq!(graph.osm_keys(), ["natural"], "only the slow one asks Overpass");
+    /// assert_eq!(graph.tile_selectors(), ["mountain_peak:peak"]);
+    /// # Ok::<(), drawland_graph::Error>(())
+    /// ```
     pub fn osm_slow_overpass(self, tags: Obj) -> Result<Features> {
         let mut options = Obj::new();
         options.set("slowOverpass", Arg::Bool(true));

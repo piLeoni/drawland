@@ -621,6 +621,9 @@ interface OutputOptions {
   /**
    * The vector tiles' zoom, up to 14: deeper holds every building (none below
    * 13), shallower downloads fewer tiles. Unset, the deepest under the cap.
+   * Set, it is read past that cap, but not past 4096 tiles (a continent at
+   * 14 is millions): there it steps out to the deepest that fits, and the
+   * download's note says so.
    */
   tileZoom?: number
   /**
@@ -846,10 +849,30 @@ interface Roads {
   readonly rails: Lines
 }
 
+/** How `features.osm` reads its features. */
+interface OsmOptions {
+  /**
+   * From Overpass even when the vector tiles hold it: every tag OSM has, and
+   * the shapes as mapped rather than simplified for a web map at zoom 14.
+   * Slow: minutes, or no answer at all from a busy server.
+   */
+  slowOverpass?: boolean
+}
+
 /** Map data to build from. */
 declare const features: {
-  /** OSM features with any of these tags, from Overpass. */
-  osm(tags: Tags): Features
+  /**
+   * OSM features with any of these tags: `features.osm({ natural: "peak" })`.
+   * What the vector tiles hold is read from them, fast, and each feature
+   * keeps the tag it was asked by (`natural=peak`), so `features.where` and
+   * label rules read it as OSM: peaks, volcanoes and saddles, water, places
+   * (`place: "town"`…), rivers, streams and canals, buildings. The rest goes
+   * to Overpass, which can take minutes or fail; so does the whole selection
+   * when the script then reads a tag the tiles lack (`prominence`,
+   * `building:levels`). The check and the download say which. For only what
+   * the tiles hold, `features.tiles` names their layers directly.
+   */
+  osm(tags: Tags, options?: OsmOptions): Features
   /** Features from OpenFreeMap's vector tiles: presets (`"buildings"`) or rules (`"landcover:park,garden"`). No Overpass. */
   tiles(...items: (TilePreset | TilePreset[])[]): Features
   /**
@@ -1429,6 +1452,14 @@ interface LabelOptions {
   size?: Length
   /** Capital height of the least important. Default `"1.1mm"`. */
   minSize?: Length
+  /**
+   * Leave out names less important than this, 0 to 1: a place by its class
+   * and rank (a city 0.75–1, a town 0.6–0.8, a village or suburb 0.45–0.6, a
+   * quarter 0.35–0.5, a neighbourhood 0.3–0.45, a hamlet 0.25–0.4), an area
+   * by its share of the page (0.25 + √share: a park a hundredth of the page
+   * is 0.35), a road by its class, a point of interest 0.25. Default 0, every name.
+   */
+  minRank?: number
   /** Clear space kept around every letter. Default `"0.5mm"`. */
   padding?: Length
   /** Distance between two labels of the same name. Default `"70mm"`. */
@@ -1476,6 +1507,8 @@ interface LabelRule {
   font?: LabelFont
   size?: Length
   minSize?: Length
+  /** Leave out this rule's names less important than this (see `LabelOptions.minRank`). */
+  minRank?: number
   padding?: Length
   spacing?: Length
   curved?: boolean
@@ -1731,10 +1764,10 @@ declare function title(text: string): void
 interface ViewSpec {
   /** A name for the view: `compose.mask({ occludes: [id] })` cuts it. */
   id: string
-  /** Top-left corner on the page, in mm. */
-  at: [number, number]
-  /** Width and height on the page, in mm. */
-  size: [number, number]
+  /** Top-left corner on the page, in mm. Default: the page's, inside its padding. */
+  at?: [number, number]
+  /** Width and height on the page, in mm. Default: the page inside its padding (from `at`, to its edge). */
+  size?: [number, number]
   lat?: number
   lng?: number
   scale?: string | number
@@ -1749,7 +1782,11 @@ interface ViewSpec {
  * Another place, at its own scale, drawn into a rectangle of this page: a
  * postcard of four corners of a city, an inset. The style is a script by
  * name (`"city-grain"`: on the command line, `city-grain.js` beside the
- * profile) or a function whose calls build the view's own graph. The view is drawn under the page's own groups; a page mask that
+ * profile, else the built-in style of that name) or a function whose calls
+ * build the view's own graph. What the spec leaves out is the page's: its
+ * rectangle inside the padding, its place, scale, bearing, projection and
+ * tile zoom, so a style drawn on top of another is
+ * `view({ id: "city" }, "city-grain")` and its own calls after it. The view is drawn under the page's own groups; a page mask that
  * names it in `occludes` cuts it (a title knocked out of all four). Returns
  * the view's id.
  */
