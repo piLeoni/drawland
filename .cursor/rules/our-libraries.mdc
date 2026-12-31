@@ -12,6 +12,7 @@ path, never by registry version or git URL:
 | Library | Path | What it gives draw.land |
 |---|---|---|
 | penfill | `../penfill` | pen fills (patterns) inside polygons |
+| penshape | `../penshape` | shapes and how they combine: booleans, line clipping, buffers, line merging (`geom.rs` here is this crate) |
 | terramask | `../terramask` | sea, land, landcover, parks as polygons from vector tiles; elevation and depth bands from terrain tiles |
 | burin-map | `../burin-map` | pen-and-ink terrain drawing (formerly VectorsMap); uses terramask itself |
 
