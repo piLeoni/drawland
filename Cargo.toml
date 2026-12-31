@@ -3,20 +3,20 @@ members = ["crates/drawland-core", "crates/drawland-graph", "crates/drawland-gri
 resolver = "2"
 
 [workspace.package]
-version = "0.6.1"
+version = "0.6.2"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/piLeoni/drawland"
 homepage = "https://draw.land"
 
 [workspace.dependencies]
-drawland-core = { path = "crates/drawland-core", version = "0.6.1" }
-drawland-graph = { path = "crates/drawland-graph", version = "0.6.1" }
-drawland-grid = { path = "crates/drawland-grid", version = "0.6.1" }
-drawland-ts = { path = "crates/drawland-ts", version = "0.6.1" }
-drawland-script = { path = "crates/drawland-script", version = "0.6.1" }
-drawland = { path = "crates/drawland", version = "0.6.1" }
-penfill = { path = "../penfill", version = "0.4.2", default-features = false }
+drawland-core = { path = "crates/drawland-core", version = "0.6.2" }
+drawland-graph = { path = "crates/drawland-graph", version = "0.6.2" }
+drawland-grid = { path = "crates/drawland-grid", version = "0.6.2" }
+drawland-ts = { path = "crates/drawland-ts", version = "0.6.2" }
+drawland-script = { path = "crates/drawland-script", version = "0.6.2" }
+drawland = { path = "crates/drawland", version = "0.6.2" }
+penfill = { path = "../penfill", version = "0.4.3", default-features = false }
 # Shapes and how they combine: what was `geom.rs` in drawland-core.
 penshape = { path = "../penshape", version = "0.1.0" }
 # Pen-and-ink terrain drawing: its own engine, its own expression trees.
