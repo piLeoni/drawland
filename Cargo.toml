@@ -17,6 +17,8 @@ drawland-ts = { path = "crates/drawland-ts", version = "0.6.1" }
 drawland-script = { path = "crates/drawland-script", version = "0.6.1" }
 drawland = { path = "crates/drawland", version = "0.6.1" }
 penfill = { path = "../penfill", version = "0.4.2", default-features = false }
+# Shapes and how they combine: what was `geom.rs` in drawland-core.
+penshape = { path = "../penshape", version = "0.1.0" }
 # Pen-and-ink terrain drawing: its own engine, its own expression trees.
 burin-map-core = { path = "../burin-map/crates/burin-map-core", version = "0.1.1" }
 # burin's JavaScript layer, mounted into draw.land's own interpreter so a

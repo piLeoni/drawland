@@ -12,6 +12,7 @@ categories = ["graphics", "science::geo"]
 
 [dependencies]
 penfill = { workspace = true }
+penshape = { workspace = true }
 burin-map-core = { workspace = true }
 terramask = { workspace = true, features = ["dem"] }
 deoverlap-core = { workspace = true }

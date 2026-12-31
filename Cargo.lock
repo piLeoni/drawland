@@ -829,6 +829,7 @@ dependencies = [
  "i_overlay 4.5.2",
  "js-sys",
  "penfill",
+ "penshape",
  "proj4rs",
  "rayon",
  "rstar",
@@ -1982,6 +1983,13 @@ dependencies = [
  "i_overlay 4.5.2",
  "roxmltree",
  "svgtypes",
+]
+
+[[package]]
+name = "penshape"
+version = "0.1.0"
+dependencies = [
+ "geo",
 ]
 
 [[package]]

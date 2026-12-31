@@ -10,7 +10,7 @@
 |------|------|
 | `grammar.rs` | Schema, parsing/validation, JSON serde, `Grammar` type |
 | `grammar_run.rs` | Evaluate defs, run fills, apply masks, run `compose.optimize`, emit SVG |
-| `geom.rs` | `Lines`, clipping, buffering, boolean ops on areas |
+| `geom.rs` | `Lines`, clipping, buffering, boolean ops on areas: the sibling crate `penshape` (`../penshape`), under its old name here |
 | `optimize.rs` | Post-masking plotter path optimization (`deoverlap`, `linemerge`, `simplify`, `filter`, `reloop`, `orient`, `linesort`) and the hand-drawn look (`hand` → `penfill::hand`) |
 | `select.rs` | Tag selectors for OSM/tile features |
 
